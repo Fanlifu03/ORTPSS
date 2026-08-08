@@ -1,0 +1,68 @@
+# ---- 编译产物 ----
+bin/
+obj/
+*.exe
+*.dll
+*.so
+*.dylib
+*.class
+*.o
+*.a
+*.lib
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+dist/
+build/
+venv/
+.venv/
+env/
+*.egg
+
+# ---- Node.js ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.pnpm-store/
+
+# ---- IDE / 编辑器 ----
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ---- 日志与临时文件 ----
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+
+# ---- 环境与密钥（绝不提交） ----
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# ---- 测试与覆盖率 ----
+.coverage
+coverage/
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.tox/
+
+# ---- 数据库 ----
+*.sqlite
+*.sqlite3
+*.db
