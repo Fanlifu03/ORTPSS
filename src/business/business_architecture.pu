@@ -1,0 +1,81 @@
+@startuml BusinessArchitecture
+!theme plain
+
+' ===================== 全局样式 =====================
+title ORTPSS 业务层 (Business) — 细化架构图
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam linetype ortho
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+
+    ' --- 业务调度器 ---
+    package "业务调度器\nBusinessScheduler" as App_Scheduler #D7E7F8 {
+        component "获取输入信号\nSignalAcquisition" as Scheduler_In
+        component "模块交互\nModuleInteraction" as Scheduler_Mod
+        component "服务调度器\nServiceScheduler" as Scheduler_Compute
+    }
+
+    ' --- 成果调度器 ---
+    component "成果调度器\nResultScheduler" as App_Result
+
+    ' --- 功能业务模块 ---
+    package "功能业务模块 (Modules)" as app_modules #DEEBFA {
+        component "功能设置\nFunctionConfig" as App_Config
+        component "功能设置UI\nFunctionConfigUI" as App_ConfigUI
+    }
+}
+
+' ===================== 层外横切服务 =====================
+component "日志服务\nLoggingService" as Log_Service
+
+' ===================== 外部依赖（边界契约） =====================
+package "交互层 (Interaction) — 上游" as pres_out #FDF3E7 {
+    component "高频节流器\nThrottleCoalescer" as Pres_Throttle
+    component "输出交互器\nOutputInteractor" as App_Output
+}
+
+package "服务层 (Service) — 下游" as svc_out #FFF2CC {
+    component "服务管理器\nServiceManager" as Core_Compute
+    component "显示模块\nDisplayModule" as Svc_Display
+}
+
+' ===================== 业务层内部关系 =====================
+' --- 获取输入信号 -> 模块交互（信号分发） ---
+Scheduler_In --> Scheduler_Mod : 信号分发
+
+' --- 功能设置 -> 模块交互（传递信号 / 取消信号） ---
+App_Config --> Scheduler_Mod : 传递信号/取消信号
+
+' --- 模块交互 -> 功能设置UI（激活 / 进度 / 失败错误显示） ---
+Scheduler_Mod --> App_ConfigUI : 激活/进度/失败错误
+
+' --- 模块交互 -> 服务调度器（信号 / 取消信号 / 配置下发） ---
+Scheduler_Mod --> Scheduler_Compute : 信号/取消信号
+Scheduler_Mod --> Scheduler_Compute : 配置下发
+
+' --- 服务调度器 -> 模块交互（进度 / 失败错误回传） ---
+Scheduler_Compute --> Scheduler_Mod : 进度/失败错误
+
+' --- 功能设置UI -> 功能设置（界面操作） ---
+App_ConfigUI --> App_Config : 界面操作
+
+' --- 业务调度器 -> 日志服务（日志事件，横切关注点） ---
+App_Scheduler --> Log_Service : 日志事件
+
+' ===================== 边界契约（上游 / 下游） =====================
+' --- 交互层 -> 业务层 ---
+Pres_Throttle --> Scheduler_In : 低频信号
+App_Result --> App_Output : 输出内容
+
+' --- 业务层 -> 服务层 ---
+Scheduler_Compute --> Core_Compute : 信号/取消信号
+Core_Compute --> Scheduler_Compute : 进度/错误
+Svc_Display --> App_Result : 返回数据
+
+@enduml
