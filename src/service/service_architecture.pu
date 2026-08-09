@@ -1,0 +1,86 @@
+@startuml ServiceArchitecture
+!theme plain
+
+' ===================== 全局样式 =====================
+title ORTPSS 服务层 (Service) — 细化架构图
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam linetype ortho
+
+' ===================== 服务层 (Service) =====================
+package "服务层 (Service)" as svc #FFF2CC {
+
+    ' --- 服务管理器：服务层对外唯一总入口 ---
+    component "服务管理器\nServiceManager" as Core_Compute #D7E7F8
+
+    ' --- 内存访问模块 ---
+    package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
+        component "内存写入模块\nMemoryWriteModule" as Svc_Write
+        component "资源管理器\nResourceManager" as Svc_Res
+        component "显示模块\nDisplayModule" as Svc_Display
+    }
+
+    ' --- 执行模块 ---
+    package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
+        package "计算模块\nComputationModule" as Compute_Module #D7E7F8 {
+            component "一次性计算\nOneShotCompute" as Compute_OneShot
+            package "周期仿真步进\nSimulationStep" as Compute_SimStep #E8F0FE {
+                component "仿真定时器\nSimulationTimer" as Core_Timer
+            }
+        }
+        component "网络/硬件通信模块\nNetwork/HardwareComm" as Svc_Comm
+    }
+
+    ' --- 线程处理器：统一异步执行 ---
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 外部依赖（边界契约） =====================
+package "业务层 (Business) — 上游" as biz_out #E8F0FE {
+    component "业务调度器（服务调度器）\nServiceScheduler" as Scheduler_Compute
+    component "成果调度器\nResultScheduler" as App_Result
+}
+
+package "核心区 (Core) — 下游" as core_out #E9F7EF {
+    component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
+    component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+    component "动态内存块\nDynamicMemoryBlock" as Compute_DynBlock
+}
+
+' ===================== 服务层内部关系 =====================
+' --- 服务管理器 -> 内存访问模块 / 执行模块（调度） ---
+Core_Compute --> Mem_Access : 调度
+Core_Compute --> Exec_Module : 调动/管理
+
+' --- 内存访问模块内部 ---
+Svc_Res --> Svc_Read : 调用读取
+Svc_Res --> Svc_Write : 调用写入
+Svc_Display --> Svc_Read : 获取数据
+
+' --- 执行模块内部 ---
+Compute_OneShot --> Core_Thread : 异步计算
+Compute_SimStep --> Core_Thread : 异步仿真
+Core_Timer --> Compute_SimStep : 定时触发
+Svc_Comm --> Core_Thread : 异步执行
+
+' --- 内存读写经线程处理器 ---
+Svc_Read --> Core_Thread : 异步读取
+Svc_Write --> Core_Thread : 异步写入
+
+' ===================== 边界契约（上游 / 下游） =====================
+' --- 业务层 -> 服务层 ---
+Scheduler_Compute --> Core_Compute : 信号/取消信号
+Svc_Display --> App_Result : 返回数据
+
+' --- 服务层 -> 核心区 ---
+Core_Compute --> Core_Signal : 发送任务
+Core_Signal --> Core_Compute : 返回任务管理情况
+Core_Thread --> Compute_DynBlock : 读写(经许可)
+DynMem_Manager --> Core_Thread : 许可
+
+@enduml
