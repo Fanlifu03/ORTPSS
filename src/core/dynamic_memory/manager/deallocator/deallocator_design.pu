@@ -1,0 +1,27 @@
+@startuml DeallocatorDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 释放器 (Deallocator) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 释放器 =====================
+component "释放器\nDeallocator" as Free #D7E7F8
+
+' ===================== 协作对象 =====================
+component "动态内存块\nDynamicMemoryBlock" as DynBlock #E9F7EF
+
+' ===================== 关系 =====================
+Free --> DynBlock : 销毁块
+
+note bottom of Free
+  **职责**
+  销毁不再使用的动态内存块，
+  回收资源
+end note
+
+@enduml

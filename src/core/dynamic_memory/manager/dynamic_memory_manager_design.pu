@@ -1,0 +1,102 @@
+@startuml DynamicMemoryManagerDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 动态内存管理器 (DynamicMemoryManager) — 详细设计
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam linetype ortho
+
+' ===================== 动态内存管理器 =====================
+package "动态内存管理器 DynamicMemoryManager" as DynMem_Manager #D7E7F8 {
+
+    package "块生命周期管理" as Lifecycle #E8F0FE {
+        component "分配器\nAllocator" as Dyn_Alloc
+        component "释放器\nDeallocator" as Dyn_Free
+    }
+
+    package "并发许可控制" as Permit #E8F0FE {
+        component "许可管理器\nPermitManager" as Dyn_Permit
+    }
+
+    package "静态内存访问" as StaticAcc #E8F0FE {
+        component "静态内存访问\nStaticAccess" as Dyn_Static
+    }
+
+    package "变更历史" as History #E8F0FE {
+        component "变更记录器\nChangeRecorder" as Dyn_History
+    }
+
+    component "分配完成通知\nNotifySignal" as Dyn_Notify
+}
+
+' ===================== 协作对象 =====================
+package "动态内存 (DynamicMemory)" as DynMem #E9F7EF {
+    component "动态内存块 (多个)\nDynamicMemoryBlock" as Compute_DynBlock
+    component "历史管理器\nHistoryManager" as DynMem_History
+}
+
+package "静态内存 (StaticMemory)" as StaticMem #E9F7EF {
+    component "静态内存管理器\nStaticMemoryManager" as Static_Manager
+    component "静态内存块\nStaticMemoryBlock" as Static_Block
+}
+
+package "核心区 (Core)" as CoreMem #E9F7EF {
+    component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
+}
+
+package "外部（服务层）" as Ext #FFF2CC {
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 关系 =====================
+' --- 块生命周期（外部动态内存管理器发起分配） ---
+Core_Signal --> Dyn_Alloc : 分配动态内存
+Dyn_Alloc --> Compute_DynBlock : 创建块
+Dyn_Free --> Compute_DynBlock : 销毁块
+
+' --- 许可（线程处理器申请 / 管理器同意） ---
+Core_Thread --> Dyn_Permit : 申请同意
+Dyn_Permit --> Core_Thread : 同意/许可
+
+' --- 静态内存访问（申请同意 / 同意 / 读写） ---
+Dyn_Static --> Static_Manager : 申请同意
+Static_Manager --> Dyn_Static : 同意
+Dyn_Static --> Static_Block : 读写(经同意)
+
+' --- 变更历史 ---
+Dyn_History --> DynMem_History : 记录修改情况
+
+' --- 分配完成通知 ---
+Dyn_Notify --> Core_Signal : 分配完成信号
+
+' ===================== 职责说明 =====================
+note bottom of Lifecycle
+  **块生命周期管理**
+  - 分配器：响应分配请求，创建动态内存块
+  - 释放器：销毁动态内存块，回收资源
+end note
+
+note bottom of Permit
+  **并发许可控制**
+  线程处理器读写动态内存块前
+  必须先经许可管理器「申请同意」并获得「许可」
+end note
+
+note bottom of StaticAcc
+  **静态内存访问**
+  动态内存管理器读写静态内存块前
+  需先经静态内存管理器「申请同意」
+end note
+
+note bottom of History
+  **变更历史**
+  每次写入动态内存块时，
+  变更记录器将修改情况记录到历史管理器
+end note
+
+@enduml

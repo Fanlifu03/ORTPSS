@@ -1,0 +1,55 @@
+@startuml HistoryManagerStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 历史管理器 (HistoryManager) — 结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 历史管理器 =====================
+package "历史管理器 HistoryManager" as History #D7E7F8 {
+
+    package "修改日志 records\n(全部修改记录)" as Records #E8F0FE {
+        component "修改记录 1\n(块名/路径/旧值/新值/版本)" as Rec1
+        component "修改记录 2\n(块名/路径/旧值/新值/版本)" as Rec2
+        component "修改记录 ...\n(块名/路径/旧值/新值/版本)" as Recs
+    }
+
+    package "撤销栈 undo_stack" as Undo #E8F0FE {
+        component "最近修改" as UndoTop
+    }
+
+    package "重做栈 redo_stack" as Redo #E8F0FE {
+        component "被撤销修改" as RedoTop
+    }
+}
+
+' ===================== 协作对象 =====================
+component "变更记录器\nChangeRecorder" as Recorder #FFF2CC
+component "线程处理器\nThreadProcessor" as Thread #FFF2CC
+
+' ===================== 关系 =====================
+Recorder --> History : 记录修改情况
+Thread --> History : 读取历史(经同意)
+
+' ===================== 说明 =====================
+note bottom of Records
+  **修改日志**
+  每次写入动态内存块生成一条修改记录：
+  块名 / 路径 / 旧值 / 新值 / 版本 / 序号
+end note
+
+note bottom of Undo
+  **撤销栈**
+  undo() 弹出最近修改，恢复旧值
+end note
+
+note bottom of Redo
+  **重做栈**
+  redo() 重新应用被撤销的修改
+end note
+
+@enduml

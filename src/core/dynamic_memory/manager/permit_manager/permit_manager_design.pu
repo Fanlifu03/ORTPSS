@@ -1,0 +1,28 @@
+@startuml PermitManagerDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 许可管理器 (PermitManager) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 许可管理器 =====================
+component "许可管理器\nPermitManager" as Permit #D7E7F8
+
+' ===================== 协作对象 =====================
+component "线程处理器\nThreadProcessor" as Core_Thread #FFF2CC
+
+' ===================== 关系 =====================
+Core_Thread --> Permit : 申请同意
+Permit --> Core_Thread : 同意/许可
+
+note bottom of Permit
+  **职责**
+  为线程处理器提供「申请同意 / 同意」许可机制，
+  持许可者才可读写动态内存块
+end note
+
+@enduml

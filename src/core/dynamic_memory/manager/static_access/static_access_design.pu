@@ -1,0 +1,30 @@
+@startuml StaticAccessDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 静态内存访问 (StaticAccess) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 静态内存访问 =====================
+component "静态内存访问\nStaticAccess" as StaticAcc #D7E7F8
+
+' ===================== 协作对象 =====================
+component "静态内存管理器\nStaticMemoryManager" as Static_Manager #E9F7EF
+component "静态内存块\nStaticMemoryBlock" as Static_Block #E9F7EF
+
+' ===================== 关系 =====================
+StaticAcc --> Static_Manager : 申请同意
+Static_Manager --> StaticAcc : 同意
+StaticAcc --> Static_Block : 读写(经同意)
+
+note bottom of StaticAcc
+  **职责**
+  经静态内存管理器同意后，
+  读写静态内存块中的共享数据
+end note
+
+@enduml

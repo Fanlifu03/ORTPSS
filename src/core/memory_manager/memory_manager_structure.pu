@@ -1,0 +1,52 @@
+@startuml MemoryManagerStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 内存管理器 (MemoryManager) — 结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 内存管理器 =====================
+package "内存管理器 MemoryManager" as MemMgr #D7E7F8 {
+
+    component "已调度请求者 scheduled\n(调度记录)" as Scheduled
+    component "接收调度信号\nreceive_schedule" as OpRecv
+    component "允许发送\nallow_send" as OpAllow
+    component "日志事件\nlog_event" as OpLog
+
+    package "管理的子组件" as Sub #E8F0FE {
+        component "静态内存管理器\nStaticMemoryManager" as Smgr
+        component "动态内存管理器\nDynamicMemoryManager" as Dmgr
+        component "外部动态内存管理器\nExternalDynamicMemoryManager" as Emgr
+    }
+}
+
+' ===================== 协作对象 =====================
+package "服务层 (Service)" as Svc #FFF2CC {
+    component "服务管理器\nServiceManager" as SvcMgr
+}
+
+component "日志服务\nLoggingService" as LogService
+
+' ===================== 关系 =====================
+' --- 调度信号 / 允许发送 ---
+SvcMgr --> MemMgr : 1. 调度信号
+MemMgr --> SvcMgr : 2. 允许发送
+
+' --- 日志事件（横切关注点） ---
+MemMgr --> LogService : 日志事件
+
+' ===================== 职责说明 =====================
+note bottom of MemMgr
+  **职责**
+  核心区对外总入口：
+  1. 接收服务管理器的调度信号
+  2. 返回「允许发送」授权
+  3. 持有并协调静态内存 / 动态内存 / 外部动态内存管理器
+  4. 发送日志事件（横切）
+end note
+
+@enduml

@@ -1,0 +1,51 @@
+@startuml ExternalDynamicMemoryManagerStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 外部动态内存管理器 (ExternalDynamicMemoryManager) — 结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 外部动态内存管理器 =====================
+package "外部动态内存管理器 ExternalDynamicMemoryManager" as ExtMgr #D7E7F8 {
+
+    component "任务集合 tasks\n(任务状态管理)" as Tasks
+    component "接收任务信号\nreceive_task" as OpRecv
+    component "发起分配\nallocate" as OpAlloc
+    component "分配完成回调\non_allocated" as OpNotify
+    component "返回结果\nreturn_result" as OpResult
+}
+
+' ===================== 协作对象 =====================
+package "核心区 (Core)" as Core #E9F7EF {
+    component "动态内存管理器\nDynamicMemoryManager" as DynMgr
+}
+
+package "服务层 (Service)" as Svc #FFF2CC {
+    component "服务管理器\nServiceManager" as SvcMgr
+}
+
+' ===================== 关系 =====================
+' --- 任务信号（服务 -> 外部） ---
+SvcMgr --> ExtMgr : 3. 任务信号
+
+' --- 分配（外部 -> 动态内存管理器）/ 分配完成信号回传 ---
+ExtMgr --> DynMgr : 4. 分配动态内存
+DynMgr --> ExtMgr : 分配完成信号
+
+' --- 返回结果（外部 -> 服务） ---
+ExtMgr --> SvcMgr : 5. 返回结果
+
+' ===================== 职责说明 =====================
+note bottom of ExtMgr
+  **职责**
+  1. 接收服务管理器的任务信号
+  2. 发起动态内存分配（经动态内存管理器）
+  3. 接收分配完成信号
+  4. 向服务管理器返回结果
+end note
+
+@enduml
