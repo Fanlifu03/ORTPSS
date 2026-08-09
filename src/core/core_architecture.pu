@@ -1,0 +1,93 @@
+@startuml CoreArchitecture
+!theme plain
+
+' ===================== 全局样式 =====================
+title ORTPSS 核心区 (Core)
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam linetype ortho
+
+' ===================== 核心区 (Core) =====================
+package "核心区 (Core)" as core #E9F7EF {
+    component "内存管理器\nMemoryManager" as Core_Memory #D7E7F8
+    package "静态内存\nStaticMemory" as Core_StaticMem #D7E7F8 {
+        component "静态内存管理器\nStaticMemoryManager" as Static_Manager
+        component "静态内存块\nStaticMemoryBlock" as Static_Block
+    }
+    package "动态内存 (多个)\nDynamicMemory" as Compute_DynMem #E8F0FE {
+        component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+        component "动态内存块\nDynamicMemoryBlock" as Compute_DynBlock
+        component "历史管理器\nHistoryManager" as DynMem_History
+    }
+    component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
+}
+
+' ===================== 层外横切服务 =====================
+component "日志服务\nLoggingService" as Log_Service
+
+' ===================== 核心区内部关系 =====================
+' --- 动态内存管理器 -> 静态内存管理器（申请同意读取） ---
+DynMem_Manager --> Static_Manager : 申请同意
+
+' --- 静态内存管理器 -> 动态内存管理器（同意） ---
+Static_Manager --> DynMem_Manager : 同意
+
+' --- 静态内存管理器 -> 静态内存块（读取数据） ---
+Static_Manager --> Static_Block : 读取数据
+
+' --- 动态内存管理器 -> 静态内存块（读取数据 / 写入数据，经同意） ---
+DynMem_Manager --> Static_Block : 读取数据
+DynMem_Manager --> Static_Block : 写入数据
+
+' --- 外部动态内存管理器 -> 动态内存（分配动态内存） ---
+Core_Signal --> Compute_DynMem : 4. 分配动态内存
+
+' --- 动态内存 -> 外部动态内存管理器（分配完成信号） ---
+Compute_DynMem --> Core_Signal : 分配完成信号
+
+' --- 动态内存管理器 -> 动态内存块（读取数据 / 写入数据） ---
+DynMem_Manager --> Compute_DynBlock : 读取数据
+DynMem_Manager --> Compute_DynBlock : 写入数据
+
+' --- 动态内存管理器 -> 历史管理器（记录修改情况） ---
+DynMem_Manager --> DynMem_History : 记录修改情况
+
+' --- 内存管理器 -> 日志服务（日志事件，横切关注点） ---
+Core_Memory --> Log_Service : 日志事件
+
+' ===================== 外部服务区 (Service) =====================
+package "外部服务区 (Service)" as svc_out #FFF2CC {
+    component "服务管理器\nServiceManager" as Core_Compute
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 外部服务区 → 核心区（信号输入） =====================
+' --- 线程处理器 -> 动态内存管理器（申请同意） ---
+Core_Thread --> DynMem_Manager : 申请同意
+
+' --- 动态内存管理器 -> 线程处理器（同意 / 许可） ---
+DynMem_Manager --> Core_Thread : 同意/许可
+
+' --- 线程处理器 -> 动态内存块（外部接口，直接读写，经同意） ---
+Core_Thread --> Compute_DynBlock : 读写
+
+' --- 线程处理器 -> 历史管理器（读取数据，经同意） ---
+Core_Thread --> DynMem_History : 读取数据
+
+' --- 1. 服务管理器 -> 内存管理器（调度信号 / 交接任务） ---
+Core_Compute --> Core_Memory : 1. 调度信号
+
+' --- 2. 内存管理器 -> 服务管理器（允许发送信号） ---
+Core_Memory --> Core_Compute : 2. 允许发送
+
+' --- 3. 服务管理器 -> 外部动态内存管理器（任务信号） ---
+Core_Compute --> Core_Signal : 3. 任务信号
+
+' --- 5. 外部动态内存管理器 -> 服务管理器（返回结果） ---
+Core_Signal --> Core_Compute : 5. 返回结果
+
+@enduml
