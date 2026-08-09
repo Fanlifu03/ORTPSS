@@ -9,7 +9,21 @@ ORTPSS/
 ├── .gitignore                    # Git 忽略规则
 ├── README.md                     # 项目说明
 ├── OverallArchitecture/          # 总体架构设计
-│   └── OverallArchitecture.pu    # 架构图（PlantUML 源文件）
+│   ├── OverallArchitecture.pu    # 总体架构图（PlantUML 源文件）
+│   └── OverallArchitecture.md    # 总体架构说明
+├── src/                          # 源码（按层组织）
+│   ├── core/                     # 核心区（内存管理）
+│   │   ├── core_architecture.pu  # 核心区架构图
+│   │   └── core_architecture.md  # 核心区架构解释
+│   ├── service/                  # 服务层
+│   │   ├── service_architecture.pu
+│   │   └── service_architecture.md
+│   ├── business/                 # 业务层
+│   │   ├── business_architecture.pu
+│   │   └── business_architecture.md
+│   └── interaction/              # 交互层
+│       ├── interaction_architecture.pu
+│       └── interaction_architecture.md
 └── conda/
     └── robot_sim_env.yml         # 机器人仿真 Conda 环境定义
 ```
@@ -32,7 +46,7 @@ ORTPSS/
 
 - **输入链路**：按钮 / 文件 / 视口交互 → 输入交互器 → 高频节流器 → 业务调度器
 - **调度链路**：业务调度器（服务调度器）→ 服务管理器 → 内存访问模块 / 执行模块
-- **内存访问链路**：内存读取 / 写入模块 ↔ 动态内存 / 静态内存；资源管理器调用读取 / 写入模块；显示模块从读取模块取数 → 成果调度器
+- **内存访问链路**：内存读取 / 写入模块 → 线程处理器 → 动态内存块（异步，经许可）；资源管理器调用读取 / 写入模块；显示模块从读取模块取数 → 成果调度器
 - **执行链路**：执行模块（一次性计算 / 周期仿真步进 / 网络/硬件通信）→ 线程处理器 → 动态内存块（经许可）
 - **输出链路**：成果调度器 → 输出交互器 → 显示 / 文件
 - **日志链路**：各层管理器 → 层外日志服务（横切关注点）
