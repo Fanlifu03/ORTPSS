@@ -1,0 +1,64 @@
+@startuml StaticMemoryBlockStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 静态内存块 (StaticMemoryBlock) — 数据存储结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 静态内存块（储物柜） =====================
+package "静态内存块 StaticMemoryBlock" as Block #D7E7F8 {
+
+    component "名称 name\n(字符串)" as Name
+    component "读写锁 lock\n(多线程安全保护)" as Lock
+
+    ' --- 数据存储区：树状层级结构 ---
+    package "数据存储区 data（树状结构）" as Data #E8F0FE {
+
+        ' --- 最大标签：统领整个存储区 ---
+        package "最大标签（统领）" as Root #D7E7F8 {
+
+            package "标签 A" as TagA #E8F0FE {
+                component "子标签 A1 → 值" as TagA1
+                package "子标签 A2" as TagA2 #E8F0FE {
+                    component "子标签 A2-1 → 值" as TagA21
+                }
+            }
+
+            package "标签 B" as TagB #E8F0FE {
+                component "子标签 B1 → 值" as TagB1
+            }
+        }
+    }
+}
+
+' ===================== 结构说明 =====================
+note bottom of Data
+  **树状层级结构**
+  1. 由「最大标签」统领整个存储区
+  2. 每个标签下可放多个子标签（逐级嵌套）
+  3. 标签可层层细分，直到存放具体值
+
+  示例（机器人系统）：
+  最大标签 = 机器人系统
+    ├── 机器人模型
+    │   ├── 关节 → 关节数据
+    │   └── 连杆 → 连杆数据
+    └── 仿真状态
+        └── 当前位姿 → 位姿数据
+end note
+
+' ===================== 常用操作 =====================
+note bottom of Block
+  常用操作（方法）：
+  set(路径, value)  按标签路径存数据
+  get(路径)         按标签路径取数据
+  delete(路径)      删除标签
+  contains(路径)    查标签是否存在
+  keys(路径)        列出子标签
+end note
+
+@enduml
