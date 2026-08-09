@@ -57,6 +57,12 @@ package "核心区 (Core) — 下游" as core_out #E9F7EF {
 Core_Compute --> Mem_Access : 调度
 Core_Compute --> Exec_Module : 调动/管理
 
+' --- 服务管理器 -> 执行模块（取消信号下行） ---
+Core_Compute --> Exec_Module : 取消信号
+
+' --- 执行模块 -> 服务管理器（进度/错误回传） ---
+Exec_Module --> Core_Compute : 进度/错误
+
 ' --- 内存访问模块内部 ---
 Svc_Res --> Svc_Read : 调用读取
 Svc_Res --> Svc_Write : 调用写入
@@ -67,6 +73,9 @@ Compute_OneShot --> Core_Thread : 异步计算
 Compute_SimStep --> Core_Thread : 异步仿真
 Core_Timer --> Compute_SimStep : 定时触发
 Svc_Comm --> Core_Thread : 异步执行
+
+' --- 服务管理器 -> 线程处理器（直接管理） ---
+Core_Compute --> Core_Thread : 管理
 
 ' --- 内存读写经线程处理器 ---
 Svc_Read --> Core_Thread : 异步读取
@@ -80,7 +89,7 @@ Svc_Display --> App_Result : 返回数据
 ' --- 服务层 -> 核心区 ---
 Core_Compute --> Core_Signal : 发送任务
 Core_Signal --> Core_Compute : 返回任务管理情况
-Core_Thread --> Compute_DynBlock : 读写(经许可)
+Core_Thread --> Compute_DynBlock : 处理结果/读写(经许可)
 DynMem_Manager --> Core_Thread : 许可
 
 @enduml
