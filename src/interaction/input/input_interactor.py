@@ -2,8 +2,8 @@
 
 汇总各类输入信号，统一处理：
 - 接收按钮 / 文件 / 视口交互事件
-- 低频事件（按钮 / 文件）直接下发业务层
-- 高频事件（视口交互）送入高频节流器，节流合并为低频信号
+- 低频事件（按钮）直接下发业务层
+- 高频事件（文件 / 视口交互）送入高频节流器，节流合并为低频信号
 
 对应架构关系：
 - 按钮 -> 输入交互器 : 按钮信号
@@ -16,7 +16,8 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .throttle_coalescer import ThrottleCoalescer
 
@@ -70,35 +71,33 @@ class InputInteractor:
         }
         return self.emit_low_frequency(signal)
 
-    def handle_file_open(self, path: str, **payload: Any) -> bool:
-        """文件打开事件（低频，直通业务层）。"""
+    def handle_file_open(
+        self, path: str, file_type: str = "project", **payload: Any
+    ) -> bool:
+        """文件打开 / 导入事件（经高频节流器合并后进入业务层）。
+
+        file_type 区分文件类型（stl / urdf / csv / project 等），
+        业务层按类型分发处理。
+        """
         signal = {
             "task_id": f"open_{path}",
             "kind": "file_open",
             "path": path,
+            "file_type": file_type,
             **payload,
         }
-        return self.emit_low_frequency(signal)
+        return self.emit_high_frequency(signal)
 
     def handle_file_save(self, path: str, **payload: Any) -> bool:
-        """文件保存事件（低频，直通业务层）。"""
+        """文件保存事件（经高频节流器合并后进入业务层）。"""
         signal = {
             "task_id": f"save_{path}",
             "kind": "file_save",
             "path": path,
             **payload,
         }
-        return self.emit_low_frequency(signal)
+        return self.emit_high_frequency(signal)
 
-    def handle_stl_import(self, path: str, **payload: Any) -> bool:
-        """STL 导入事件（低频，直通业务层）。"""
-        signal = {
-            "task_id": f"stl_{path}",
-            "kind": "stl_import",
-            "path": path,
-            **payload,
-        }
-        return self.emit_low_frequency(signal)
 
     def handle_viewport(self, x: float, y: float, **payload: Any) -> bool:
         """视口交互事件（高频，经节流器合并）。"""

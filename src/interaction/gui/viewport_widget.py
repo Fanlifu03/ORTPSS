@@ -12,7 +12,7 @@ from __future__ import annotations
 import threading
 from typing import Any
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
 
@@ -46,6 +46,9 @@ class ViewportWidget(QWidget):
             self._placeholder = None
             layout.addWidget(self._interactor)
 
+            # 基础场景（原点 + XYZ 坐标轴）：延迟到渲染上下文就绪后添加
+            QTimer.singleShot(300, self._safe_setup_base_scene)
+
             # 挂接视口交互（鼠标 / 键盘事件 -> 交互层，高频节流合并）
             if self._vi is not None:
                 try:
@@ -71,6 +74,25 @@ class ViewportWidget(QWidget):
     def interactor(self) -> Any | None:
         """实时渲染交互窗口（pyvistaqt QtInteractor）。"""
         return self._interactor
+
+    # ------------------------------------------------------------------
+    # 基础场景
+    # ------------------------------------------------------------------
+
+    def _safe_setup_base_scene(self) -> None:
+        """窗口显示且渲染上下文就绪后安全添加基础场景（原点 + 坐标轴）。"""
+        if self._interactor is None:
+            return
+        if not self.isVisible():
+            # 窗口尚未显示：稍后重试
+            QTimer.singleShot(300, self._safe_setup_base_scene)
+            return
+        try:
+            # 只显示轴（labels_off=True 隐藏 XYZ 字母标签）
+            self._interactor.add_axes_at_origin(line_width=2, labels_off=True)
+            self._interactor.render()                          # 实时刷新视口
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------------
     # 场景操作（代理到 QtInteractor）

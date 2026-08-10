@@ -22,6 +22,7 @@ from __future__ import annotations
 import os
 import sys
 from types import SimpleNamespace
+from typing import Any
 
 # 将 src/ 加入模块搜索路径（支持 python src/main.py 直接运行）
 _SRC_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +45,30 @@ from interaction.output.file_writer import FileWriter
 from interaction.output.output_interactor import OutputInteractor
 from logging_service import INFO, LoggingService
 from service.service_manager import ServiceManager
+
+
+def _import_stl_to_display(path: str, output: Any, log_svc: Any) -> bool:
+    """读取 STL 模型并输出到显示（3D 视口渲染）。"""
+    try:
+        import pyvista as pv
+
+        mesh = pv.read(path)
+        output.output_to_display(mesh)
+        log_svc.info("stl_import_ok", path=path)
+        return True
+    except Exception as exc:  # noqa: BLE001
+        log_svc.error("stl_import_failed", path=path, error=str(exc))
+        return False
+
+
+def _on_file_open(sig: dict, output: Any, log_svc: Any) -> bool:
+    """文件打开 / 导入：按 file_type 分发处理。"""
+    path = sig.get("path")
+    file_type = sig.get("file_type", "project")
+    if file_type == "stl":
+        return _import_stl_to_display(path, output, log_svc)
+    log_svc.info("project_open", path=path, file_type=file_type)
+    return True
 
 
 def build_app_context(log_file: str | None = None) -> SimpleNamespace:
@@ -79,6 +104,7 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     throttle = ThrottleCoalescer(
         interval=0.05, sink=biz.acquisition.receive, log_service=log_svc
     )
+    throttle.start()  # 启动定时下发线程（文件 / 视口信号经节流后进入业务层）
     interactor = InputInteractor(
         throttle_coalescer=throttle, sink=biz.acquisition.receive, log_service=log_svc
     )
@@ -91,20 +117,17 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     )
     biz.set_output_interactor(output)
 
-    # 注册交互层信号的业务模块处理器（演示：视口 / 文件事件记入日志）
+    # 注册交互层信号的业务模块处理器
     biz.register_handler(
         "viewport",
         lambda sig: log_svc.info(
             "viewport_event", x=sig.get("x"), y=sig.get("y"), event=sig.get("event")
         ),
     )
+    # 文件打开 / 导入：统一 file_open 链路，按 file_type 分发
     biz.register_handler(
         "file_open",
-        lambda sig: log_svc.info("project_open", path=sig.get("path")),
-    )
-    biz.register_handler(
-        "stl_import",
-        lambda sig: log_svc.info("stl_import", path=sig.get("path")),
+        lambda sig: _on_file_open(sig, output, log_svc),
     )
     biz.register_handler(
         "file_save",
@@ -156,6 +179,7 @@ def main() -> int:
         )
         code = app.exec()
         ctx.svc.stop()
+        ctx.throttle.stop()
         return code
     except Exception as e:  # noqa: BLE001
         detail = f"启动失败: {e}\n\n{traceback.format_exc()}"

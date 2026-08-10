@@ -33,29 +33,22 @@ class FileHandler:
     # 打开 / 保存
     # ------------------------------------------------------------------
 
-    def open_file(self, path: str, **payload: Any) -> bool:
-        """文件打开信号（工程加载链路入口）。"""
-        with self._lock:
-            interactor = self._interactor
-        if interactor is None:
-            return False
-        ok = interactor.handle_file_open(path, **payload)
-        if self._log_service is not None:
-            self._log_service(
-                {"event": "file_open", "path": path, "ok": ok}
-            )
-        return ok
+    def open_file(
+        self, path: str, file_type: str = "project", **payload: Any
+    ) -> bool:
+        """文件打开 / 导入信号（统一入口）。
 
-    def import_stl(self, path: str, **payload: Any) -> bool:
-        """STL 导入信号（模型加载链路入口）。"""
+        file_type 区分文件类型（stl / urdf / csv / project 等），
+        业务层按类型分发处理。
+        """
         with self._lock:
             interactor = self._interactor
         if interactor is None:
             return False
-        ok = interactor.handle_stl_import(path, **payload)
+        ok = interactor.handle_file_open(path, file_type=file_type, **payload)
         if self._log_service is not None:
             self._log_service(
-                {"event": "stl_import", "path": path, "ok": ok}
+                {"event": "file_open", "path": path, "file_type": file_type, "ok": ok}
             )
         return ok
 
