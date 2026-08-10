@@ -12,18 +12,30 @@ ORTPSS/
 │   ├── OverallArchitecture.pu    # 总体架构图（PlantUML 源文件）
 │   └── OverallArchitecture.md    # 总体架构说明
 ├── src/                          # 源码（按层组织）
+│   ├── main.py                   # 应用入口（GUI 装配四层 + 日志服务）
 │   ├── core/                     # 核心区（内存管理）
 │   │   ├── core_architecture.pu  # 核心区架构图
-│   │   └── core_architecture.md  # 核心区架构解释
+│   │   ├── core_architecture.md  # 核心区架构解释
+│   │   ├── memory_manager/       # 内存管理器（总入口）
+│   │   ├── static_memory/        # 静态内存
+│   │   ├── dynamic_memory/       # 动态内存（块 / 历史 / 管理器）
+│   │   └── external_dynamic_memory_manager/  # 外部动态内存管理器
 │   ├── service/                  # 服务层
-│   │   ├── service_architecture.pu
-│   │   └── service_architecture.md
+│   │   ├── service_architecture.pu / .md
+│   │   ├── service_manager.py    # 服务管理器（总入口）
+│   │   ├── memory_access/        # 内存读取 / 写入 / 资源 / 显示模块
+│   │   └── execution/            # 线程处理器 / 计算 / 仿真 / 通信模块
 │   ├── business/                 # 业务层
-│   │   ├── business_architecture.pu
-│   │   └── business_architecture.md
-│   └── interaction/              # 交互层
-│       ├── interaction_architecture.pu
-│       └── interaction_architecture.md
+│   │   ├── business_architecture.pu / .md
+│   │   ├── business_scheduler.py # 业务调度器（总入口）
+│   │   ├── scheduler/            # 获取输入信号 / 模块交互 / 服务调度 / 成果调度
+│   │   └── modules/              # 功能设置 / 功能设置UI
+│   ├── interaction/              # 交互层
+│   │   ├── interaction_architecture.pu / .md
+│   │   ├── input/                # 按钮 / 文件 / 视口交互 / 输入交互器 / 高频节流器
+│   │   ├── output/               # 输出交互器 / 显示 / 文件
+│   │   └── gui/                  # GUI（主窗口 .ui / 3D 视口 / 日志面板）
+│   └── logging_service/          # 层外日志服务（横切）
 └── conda/
     └── robot_sim_env.yml         # 机器人仿真 Conda 环境定义
 ```
@@ -52,6 +64,33 @@ ORTPSS/
 - **日志链路**：各层管理器 → 层外日志服务（横切关注点）
 
 架构图源文件：`OverallArchitecture/OverallArchitecture.pu`（PlantUML 格式，可用 PlantUML 插件渲染预览）。
+
+## 运行 GUI
+
+四层架构 + 层外日志服务已实现，通过 PySide6 + pyvistaqt 提供图形界面。
+
+### 启动
+
+```bash
+conda activate robot_sim
+python src/main.py
+```
+
+主窗口提供：
+- **工具栏**：启动 / 停止仿真、分配 / 释放内存、一次性计算（斐波那契演示）、清空日志
+- **文件菜单**：打开工程、保存成果、退出
+- **3D 视口**：pyvistaqt 渲染（含演示球体 / 箭头 / 地面），鼠标事件经高频节流进入业务层
+- **日志面板**：层外日志服务全局输出（一份日志看全局）
+
+界面由 Qt Designer 的 `src/interaction/gui/main_window.ui` 文件定义（工具栏 / 菜单 / 视口容器 / 日志面板 / 状态栏），运行时经 QUiLoader 加载，可用 Qt Designer 直接编辑。
+
+### 3D 视口（默认启用，pyvistaqt 实时渲染）
+
+3D 视口使用 **pyvistaqt QtInteractor 实时 OpenGL 渲染**（非离屏截图），默认启用，原生支持鼠标旋转 / 缩放 / 平移交互：
+
+```bash
+python src/main.py
+```
 
 ## 环境配置
 

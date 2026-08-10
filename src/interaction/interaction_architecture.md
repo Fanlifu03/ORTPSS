@@ -100,26 +100,24 @@
 
 ---
 
-## 7. 后续代码文件规划
+## 7. 代码文件结构（已实现）
 
 ```
 src/interaction/
 ├── interaction_architecture.pu        # 交互层架构图
 ├── interaction_architecture.md        # 本解释文档
-└── interaction/                       # 交互层代码（后续实现）
+├── input/                             # 输入
+│   ├── __init__.py
+│   ├── button.py                      # 按钮（可绑定业务信号 kind / payload）
+│   ├── file_handler.py                # 文件（打开 / 保存信号）
+│   ├── viewport_interaction.py        # 视口交互（高频事件，可选绑定 pyvistaqt）
+│   ├── input_interactor.py            # 输入交互器（统一处理，低频直通 / 高频节流）
+│   └── throttle_coalescer.py          # 高频节流器（同 kind 合并最新状态，定时下发）
+└── output/                            # 输出
     ├── __init__.py
-    ├── input/
-    │   ├── __init__.py
-    │   ├── button.py                  # 按钮
-    │   ├── file_handler.py            # 文件
-    │   ├── viewport_interaction.py    # 视口交互
-    │   ├── input_interactor.py        # 输入交互器
-    │   └── throttle_coalescer.py      # 高频节流器
-    └── output/
-        ├── __init__.py
-        ├── output_interactor.py       # 输出交互器
-        ├── display.py                 # 显示（pyvistaqt 视口）
-        └── file_writer.py             # 文件
+    ├── output_interactor.py           # 输出交互器（分发到显示与文件）
+    ├── display.py                     # 显示（渲染回调，可选绑定 pyvistaqt 视口）
+    └── file_writer.py                 # 文件（JSON 持久化读写）
 ```
 
-> 说明：当前阶段仅建立文件夹与架构文档，`interaction/` 代码目录将在下一步按架构逐步实现。
+> 说明：代码结构遵循核心区 / 服务层 / 业务层惯例（模块直接位于层目录下）。输入链路：按钮 / 文件 / 视口 → 输入交互器 →（低频直通 / 高频节流）→ 业务层获取输入信号；输出链路：业务层成果调度器 → 输出交互器 → 显示 / 文件。Qt / pyvistaqt 采用惰性导入与回调绑定，无 GUI 环境亦可运行。

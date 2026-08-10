@@ -1,0 +1,17 @@
+"""GUI (图形界面)。
+
+交互层 GUI 组件（基于 PySide6 + pyvistaqt）：
+- log_panel: 日志面板
+- viewport_widget: 3D 视口
+- main_window: 主窗口
+"""
+
+from .log_panel import LogPanel
+from .main_window import MainWindow
+from .viewport_widget import ViewportWidget
+
+__all__ = [
+    "LogPanel",
+    "ViewportWidget",
+    "MainWindow",
+]

@@ -117,25 +117,23 @@
 
 ---
 
-## 7. 后续代码文件规划
+## 7. 代码文件结构（已实现）
 
 ```
 src/business/
 ├── business_architecture.pu        # 业务层架构图
 ├── business_architecture.md        # 本解释文档
-└── business/                       # 业务层代码（后续实现）
+├── business_scheduler.py           # 业务调度器（总入口，含内部装配）
+├── scheduler/                      # 调度器子组件
+│   ├── __init__.py
+│   ├── signal_acquisition.py       # 获取输入信号（接收低频信号）
+│   ├── module_interaction.py       # 模块交互（信号分发中心）
+│   ├── service_scheduler.py        # 服务调度器（桥接服务层）
+│   └── result_scheduler.py         # 成果调度器（输出到交互层）
+└── modules/                        # 功能业务模块
     ├── __init__.py
-    ├── scheduler/
-    │   ├── __init__.py
-    │   ├── business_scheduler.py        # 业务调度器
-    │   ├── signal_acquisition.py        # 获取输入信号
-    │   ├── module_interaction.py        # 模块交互
-    │   ├── service_scheduler.py         # 服务调度器
-    │   └── result_scheduler.py          # 成果调度器
-    └── modules/
-        ├── __init__.py
-        ├── function_config.py           # 功能设置
-        └── function_config_ui.py        # 功能设置UI
+    ├── function_config.py          # 功能设置（配置持有 / 信号传递）
+    └── function_config_ui.py       # 功能设置UI（状态展示 / 界面操作）
 ```
 
-> 说明：当前阶段仅建立文件夹与架构文档，`business/` 代码目录将在下一步按架构逐步实现。
+> 说明：代码结构遵循核心区 / 服务层惯例（模块直接位于层目录下）。业务调度器 `BusinessScheduler(service_manager=...)` 构造时完成业务层内部装配，并自动对接服务层（进度 / 错误回传、显示模块结果 -> 成果调度器）。交互层经 `receive_input(signal)` 送入低频信号（`{"task_id", "kind", ...}`），经 `set_output_interactor(...)` 接收成果输出。

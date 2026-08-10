@@ -125,28 +125,26 @@
 
 ---
 
-## 7. 后续代码文件规划
+## 7. 代码文件结构（已实现）
 
 ```
 src/service/
 ├── service_architecture.pu        # 服务层架构图
 ├── service_architecture.md        # 本解释文档
-└── service/                       # 服务层代码（后续实现）
+├── service_manager.py             # 服务管理器（总入口）
+├── memory_access/                 # 内存访问模块
+│   ├── __init__.py
+│   ├── memory_read_module.py      # 内存读取模块
+│   ├── memory_write_module.py     # 内存写入模块
+│   ├── resource_manager.py        # 资源管理器
+│   └── display_module.py          # 显示模块
+└── execution/                     # 执行模块
     ├── __init__.py
-    ├── service_manager.py                  # 服务管理器
-    ├── memory_access/
-    │   ├── __init__.py
-    │   ├── memory_read_module.py           # 内存读取模块
-    │   ├── memory_write_module.py          # 内存写入模块
-    │   ├── resource_manager.py             # 资源管理器
-    │   └── display_module.py               # 显示模块
-    ├── execution/
-    │   ├── __init__.py
-    │   ├── computation_module.py           # 计算模块（一次性计算 + 周期仿真步进）
-    │   ├── simulation_timer.py             # 仿真定时器
-    │   ├── network_hardware_comm.py        # 网络/硬件通信模块
-    │   └── thread_processor.py             # 线程处理器
-    └── ...
+    ├── thread_processor.py        # 线程处理器（统一异步执行）
+    ├── computation_module.py      # 计算模块（一次性计算）
+    ├── simulation_timer.py        # 仿真定时器
+    ├── simulation_step.py         # 周期仿真步进
+    └── network_hardware_comm.py   # 网络 / 硬件通信模块
 ```
 
-> 说明：当前阶段仅建立文件夹与架构文档，`service/` 代码目录将在下一步按架构逐步实现。
+> 说明：代码结构遵循核心区惯例（模块直接位于层目录下）。服务管理器通过 `receive_signal(task_id, kind, ...)` 接收业务层信号并分发到对应模块，信号类型包括 `compute` / `simulation_start` / `simulation_stop` / `simulation_step` / `comm_send` / `allocate` / `release` / `read` / `write` / `display`。
