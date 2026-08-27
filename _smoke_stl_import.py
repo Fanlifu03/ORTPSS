@@ -1,0 +1,63 @@
+"""冒烟测试：验证 STL 经服务层写入动态内存的新链路（无 GUI）。
+
+运行：
+    D:/Miniconda3src/envs/robot_sim/python.exe _smoke_stl_import.py
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+
+_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
+
+from main import build_app_context  # noqa: E402
+
+STL = r"E:\ORTPSS\model\mm.stl"
+
+
+def main() -> int:
+    ctx = build_app_context()
+    log_svc = ctx.log_svc
+
+    # 模拟业务层 file_open 处理器：经服务调度器下发 STL 任务
+    task_id = f"open_{STL}"
+    ok = ctx.biz.service_scheduler.send_signal(task_id, "stl_import", path=STL)
+    print(f"[1] send_signal -> {ok}")
+
+    # 等待异步任务完成（解析 + 写入 + 显示回传）
+    deadline = time.time() + 15.0
+    block = None
+    while time.time() < deadline:
+        block = ctx.mm.dynamic_memory.get_block("stl_models")
+        if block is not None and block.contains("mesh"):
+            break
+        time.sleep(0.1)
+    else:
+        print("[FAIL] 15s 内未在动态内存中看到 stl_models.mesh")
+        print("       blocks:", ctx.mm.dynamic_memory.block_names())
+        return 1
+
+    mesh = block.get("mesh")
+    print(f"[2] 动态内存块: {block!r}")
+    print(f"[3] mesh 已写入内存: type={type(mesh).__name__}")
+    if mesh is not None:
+        print(f"    vertices={len(mesh.vertices)}, faces={len(mesh.faces)}")
+    print(f"[4] 块版本号 version={block.version}（每次写入自增）")
+
+    status = ctx.svc.task_status(task_id)
+    print(f"[5] 服务层任务状态: status={status and status.get('status')}, "
+          f"progress={status and status.get('progress')}")
+
+    # 清理
+    ctx.throttle.stop()
+    ctx.svc.stop()
+    print("OK: STL 已通过 服务层 -> 核心层动态内存 完成导入")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

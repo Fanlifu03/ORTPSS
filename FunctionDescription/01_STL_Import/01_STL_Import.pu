@@ -1,0 +1,88 @@
+@startuml
+' 功能一：STL 文件导入数据流图（与 01_STL_Import.md 对应）
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+title 功能一：STL 文件导入数据流
+
+package "交互层 / GUI（GUI 线程）" {
+  [菜单动作 act_import_stl\n(main_window.ui)] as ACT
+  [MainWindow._on_import_stl] as MW
+  [FileImportDialog\n(QFileDialog)] as DLG
+  [FileHandler.open_file] as FH
+  [InputInteractor\n.handle_file_open] as II
+  [OutputInteractor\n.output] as OI
+  [Display.show] as DP
+  [MainWindow._on_display_gui] as MW2
+  [ViewportWidget\n(pyvistaqt QtInteractor)] as VP
+}
+
+package "交互层 / 输入（节流）" {
+  [ThrottleCoalescer\npush / flush / _loop] as TH
+}
+
+package "业务层（ortpss-throttle 线程）" {
+  [SignalAcquisition.receive] as SA
+  [ModuleInteraction.dispatch\nhandlers . file_open] as MI
+  [ServiceScheduler.send_signal] as SS
+  [ResultScheduler.on_result] as RS
+}
+
+package "入口（main.py 处理器，ortpss-throttle 线程）" {
+  [_on_file_open] as FO
+}
+
+package "服务层（ortpss-svc 线程池）" {
+  [ServiceManager.receive_signal\n_handle_stl_import] as SM
+  [StlImportModule（执行模块）\nrun / _import_job] as STL
+  [ResourceManager.allocate] as RM
+  [ComputationModule\nrun_oneshot（一次性计算）] as CM
+  [MemoryWriteModule.write] as MWM
+  [DisplayModule.display] as DM
+}
+
+package "核心层（动态内存）" {
+  [DynamicMemoryManager\nstl_models 块] as DYN
+}
+
+[LoggingService（层外横切）] as LOG
+
+ACT --> MW : triggered 信号
+MW --> DLG : get_open_path(kind="stl")
+DLG --> MW : path (str)
+MW --> FH : open_file(path, file_type="stl")
+FH --> II : handle_file_open
+II --> TH : push 信号（task_id / kind / path / file_type）
+TH --> SA : flush（每 50ms，ortpss-throttle 线程）
+SA --> MI : dispatch(signal)
+MI --> FO : 命中注册处理器
+FO --> SS : send_signal(task_id, "stl_import", path)
+SS --> SM : receive_signal（stl_import）
+SM --> STL : 委托（stl_import）
+STL --> RM : allocate("stl_models")
+RM --> DYN : 分配动态内存块
+STL --> CM : run_oneshot（一次性计算）
+CM --> CM : trimesh.load(path) → Trimesh
+CM --> MWM : write(block, "mesh", mesh)
+MWM --> DYN : block.set("mesh", mesh)
+CM --> DM : display(block, "mesh")
+DM --> DYN : 读回 mesh
+DM --> RS : on_result(mesh)
+RS --> OI : output(mesh)
+OI --> DP : display.show(mesh)
+DP --> MW2 : Qt 信号 _display_signal（跨线程）
+MW2 --> VP : add_mesh + render
+VP --> VP : OpenGL 视口渲染
+
+FH ..> LOG : file_open
+TH ..> LOG : throttle_flush
+SA ..> LOG : signal_in
+SS ..> LOG : service_send
+SM ..> LOG : service_start / service_stop
+STL ..> LOG : stl_import / stl_import_failed
+CM ..> LOG : progress（0.0 → 1.0）
+DM ..> LOG : display
+RS ..> LOG : result_output
+OI ..> LOG : output
+DP ..> LOG : display_show
+
+@enduml

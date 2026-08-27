@@ -11,6 +11,11 @@ ORTPSS/
 ├── OverallArchitecture/          # 总体架构设计
 │   ├── OverallArchitecture.pu    # 总体架构图（PlantUML 源文件）
 │   └── OverallArchitecture.md    # 总体架构说明
+├── FunctionDescription/          # 功能描述（各功能中数据的运行流程，每功能一个子文件夹）
+│   ├── FunctionDescription.md    # 总览与功能文件夹索引
+│   └── 01_STL_Import/            # 功能一：STL 文件导入
+│       ├── 01_STL_Import.md      # 使用的代码 + 代码之间如何运转
+│       └── 01_STL_Import.pu      # STL 导入数据流图（PlantUML 源文件）
 ├── src/                          # 源码（按层组织）
 │   ├── main.py                   # 应用入口（GUI 装配四层 + 日志服务）
 │   ├── core/                     # 核心区（内存管理）

@@ -154,16 +154,39 @@ class MainWindow(QMainWindow):
             self._log_service.error(message, error=str(exc))
 
     def _on_display_gui(self, content: Any) -> None:
-        """GUI 线程内处理成果显示：网格渲染到视口，否则状态栏提示。"""
+        """GUI 线程内处理成果显示：网格渲染到视口，否则状态栏提示。
+
+        服务层以 trimesh 解析并存储 STL 模型，此处兼容两种网格：
+        - pyvista DataSet：直接渲染；
+        - trimesh.Trimesh：转换为 pyvista PolyData 后渲染。
+        """
         try:
+            import numpy as np
             import pyvista as pv
 
-            if isinstance(content, pv.DataSet) and self._viewport.plotter is not None:
-                # reset_camera=True：自动重置相机，确保模型进入视野
-                self._viewport.add_mesh(content, name="result", reset_camera=True)
-                self._viewport.render()
-                self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)
+            if self._viewport.plotter is None:
+                self.statusBar().showMessage(f"成果: {content}", 3000)
                 return
+            render_mesh = content
+            if not isinstance(content, pv.DataSet):
+                # trimesh 网格 -> pyvista PolyData（面片需带顶点数前缀）
+                import trimesh
+
+                if not isinstance(content, trimesh.Trimesh):
+                    self.statusBar().showMessage(f"成果: {content}", 3000)
+                    return
+                faces = np.hstack(
+                    [
+                        np.full((len(content.faces), 1), 3, dtype=np.int64),
+                        content.faces,
+                    ]
+                )
+                render_mesh = pv.PolyData(content.vertices, faces.ravel())
+            # reset_camera=True：自动重置相机，确保模型进入视野
+            self._viewport.add_mesh(render_mesh, name="result", reset_camera=True)
+            self._viewport.render()
+            self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)
+            return
         except Exception as exc:  # noqa: BLE001
             self._log_exception("渲染成果失败", exc)
         self.statusBar().showMessage(f"成果: {content}", 3000)

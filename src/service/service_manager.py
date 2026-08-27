@@ -22,11 +22,13 @@
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 from .execution.computation_module import ComputationModule
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.simulation_step import SimulationStep
+from .execution.stl_import_module import StlImportModule
 from .execution.thread_processor import ThreadProcessor
 from .memory_access.display_module import DisplayModule
 from .memory_access.memory_read_module import MemoryReadModule
@@ -89,6 +91,14 @@ class ServiceManager:
             thread_processor=self._thread_processor,
             log_service=log_service,
         )
+        # STL 导入模块（执行模块：组合资源 / 写入 / 显示 + 一次性计算）
+        self._stl_import = StlImportModule(
+            resource_manager=self._resource,
+            memory_write_module=self._write,
+            display_module=self._display,
+            computation_module=self._computation,
+            log_service=log_service,
+        )
 
         # 任务登记与协作式取消
         self._tasks: dict[str, dict[str, Any]] = {}
@@ -137,6 +147,11 @@ class ServiceManager:
         return self._display
 
     @property
+    def stl_import(self) -> StlImportModule:
+        """STL 导入模块。"""
+        return self._stl_import
+
+    @property
     def computation(self) -> ComputationModule:
         """计算模块。"""
         return self._computation
@@ -156,18 +171,21 @@ class ServiceManager:
     # ------------------------------------------------------------------
 
     def start(self) -> None:
-        """启动服务层：注册调度授权并启动线程处理器。"""
+        """启动服务层：注册调度授权、申请内存许可并启动线程处理器。"""
         if self._memory_manager is not None:
             self._memory_manager.receive_schedule(self._requester)
+            # 申请动态内存读写许可（线程处理器 -> 动态内存管理器）
+            self._thread_processor.request_permit(self._requester)
         self._thread_processor.start()
         self._log("service_start", True)
 
     def stop(self, wait: bool = True) -> None:
-        """停止服务层：停止仿真与线程处理器，撤销调度授权。"""
+        """停止服务层：停止仿真与线程处理器，撤销调度授权与内存许可。"""
         self._simulation.stop()
         self._thread_processor.stop(wait=wait)
         if self._memory_manager is not None:
             self._memory_manager.revoke_schedule(self._requester)
+            self._thread_processor.revoke_permit(self._requester)
         self._log("service_stop", True)
 
     @property
@@ -186,6 +204,7 @@ class ServiceManager:
 
         支持的任务类型（kind）：
         - "compute"           : 一次性计算（params: fn, args, kwargs）
+        - "stl_import"        : 导入 STL（params: path, block_name）
         - "simulation_start"  : 启动周期仿真（params: interval, step_fn）
         - "simulation_stop"   : 停止周期仿真
         - "simulation_step"   : 手动步进一步
@@ -234,6 +253,7 @@ class ServiceManager:
     def _handlers(self) -> dict[str, Callable[..., None]]:
         return {
             "compute": self._handle_compute,
+            "stl_import": self._handle_stl_import,
             "simulation_start": self._handle_simulation_start,
             "simulation_stop": self._handle_simulation_stop,
             "simulation_step": self._handle_simulation_step,
@@ -262,6 +282,23 @@ class ServiceManager:
             on_progress=self._report_progress,
             on_error=self._report_error,
             **(kwargs or {}),
+        )
+
+    def _handle_stl_import(
+        self, task_id: str, path: str, block_name: str = "stl_models"
+    ) -> None:
+        """导入 STL：委托 STL 导入模块（内存访问模块）。
+
+        StlImportModule 组合资源管理器 / 内存写入模块 / 显示模块，
+        在计算模块（线程处理器）上异步完成解析 + 内存写入 + 显示回传。
+        """
+        self._stl_import.run(
+            self._requester,
+            task_id,
+            path,
+            block_name=block_name,
+            on_progress=self._report_progress,
+            on_error=self._report_error,
         )
 
     def _handle_simulation_start(

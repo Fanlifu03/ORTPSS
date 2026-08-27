@@ -47,26 +47,17 @@ from logging_service import INFO, LoggingService
 from service.service_manager import ServiceManager
 
 
-def _import_stl_to_display(path: str, output: Any, log_svc: Any) -> bool:
-    """读取 STL 模型并输出到显示（3D 视口渲染）。"""
-    try:
-        import pyvista as pv
+def _on_file_open(sig: dict, biz: Any, log_svc: Any) -> bool:
+    """文件打开 / 导入：STL 经服务层写入动态内存并显示；其它类型仅记录。
 
-        mesh = pv.read(path)
-        output.output_to_display(mesh)
-        log_svc.info("stl_import_ok", path=path)
-        return True
-    except Exception as exc:  # noqa: BLE001
-        log_svc.error("stl_import_failed", path=path, error=str(exc))
-        return False
-
-
-def _on_file_open(sig: dict, output: Any, log_svc: Any) -> bool:
-    """文件打开 / 导入：按 file_type 分发处理。"""
+    STL 走完整链路：业务层 -> 服务调度器 -> 服务管理器
+    （分配动态内存块 + 线程处理器异步解析 + 内存写入 + 显示回传）。
+    """
     path = sig.get("path")
     file_type = sig.get("file_type", "project")
     if file_type == "stl":
-        return _import_stl_to_display(path, output, log_svc)
+        task_id = sig.get("task_id") or f"open_{path}"
+        return biz.service_scheduler.send_signal(task_id, "stl_import", path=path)
     log_svc.info("project_open", path=path, file_type=file_type)
     return True
 
@@ -124,10 +115,10 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
             "viewport_event", x=sig.get("x"), y=sig.get("y"), event=sig.get("event")
         ),
     )
-    # 文件打开 / 导入：统一 file_open 链路，按 file_type 分发
+    # 文件打开 / 导入：统一 file_open 链路，按 file_type 分发（STL 经服务层）
     biz.register_handler(
         "file_open",
-        lambda sig: _on_file_open(sig, output, log_svc),
+        lambda sig: _on_file_open(sig, biz, log_svc),
     )
     biz.register_handler(
         "file_save",
