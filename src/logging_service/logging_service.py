@@ -8,6 +8,7 @@
 - 事件规范化：为每条事件附加时间戳并推断日志级别。
 - 多输出目标：控制台（print）/ 文件（UTF-8 追加）。
 - 过滤器：返回 False 的事件被丢弃。
+- 噪音抑制：可配置噪音规则，命中的低价值事件（如节流器空转 flush）被静默，不输出也不计入统计。
 - 事件订阅：按事件类型注册回调（用于统计 / 联动）。
 - 事件统计：按事件与级别计数。
 - 线程安全：所有操作经 RLock 保护。
@@ -34,6 +35,13 @@ _LEVEL_NAMES = {
     WARNING: "WARNING",
     ERROR: "ERROR",
 }
+
+# 默认噪音规则：事件名 -> 条件谓词（接收事件字段 dict，返回 True 表示命中）。
+# 命中的记录被静默（不输出、不计入统计）；predicate 为 None 表示该事件名全部静默。
+_DEFAULT_NOISE_RULES: list[tuple[str, Callable[[dict], bool] | None]] = [
+    # 高频节流器空转 flush（count=0，无待下发信号）无日志价值，静默
+    ("throttle_flush", lambda fields: fields.get("count", 0) == 0),
+]
 
 
 def _infer_level(event: dict) -> int:
@@ -114,6 +122,7 @@ class LoggingService:
         console: bool = True,
         file_path: str | None = None,
         formatter: Callable[[LogRecord], str] | None = None,
+        suppress_noise: bool = True,
     ) -> None:
         self._lock = threading.RLock()
         self._level = level
@@ -127,6 +136,10 @@ class LoggingService:
         self._level_stats: dict[str, int] = {}    # level_name -> 计数
         self._record_count = 0
         self._closed = False
+        # 噪音抑制规则：命中的低价值事件被静默（不输出、不计入统计）
+        self._noise_rules: list[tuple[str, Callable[[dict], bool] | None]] = []
+        if suppress_noise:
+            self._noise_rules.extend(_DEFAULT_NOISE_RULES)
 
         if console:
             self._sinks.append(self._console_sink)
@@ -150,7 +163,14 @@ class LoggingService:
         with self._lock:
             if record.level < self._level:
                 return
+            noise_rules = list(self._noise_rules)
             filters = list(self._filters)
+        # 噪音抑制：命中噪音规则的低价值事件被静默丢弃
+        for event_name, predicate in noise_rules:
+            if record.event == event_name and (
+                predicate is None or predicate(record.fields)
+            ):
+                return
         for fn in filters:
             if not fn(record):
                 return
@@ -272,6 +292,24 @@ class LoggingService:
         """添加过滤器：返回 False 的事件被丢弃。"""
         with self._lock:
             self._filters.append(fn)
+
+    def add_noise_rule(
+        self,
+        event: str,
+        predicate: Callable[[dict], bool] | None = None,
+    ) -> None:
+        """添加噪音规则：命中该规则的记录被静默（不输出、不计入统计）。
+
+        - predicate 接收事件字段 dict，返回 True 表示命中噪音；
+        - predicate 为 None 表示该事件名全部静默（如节流器空转 flush）。
+        """
+        with self._lock:
+            self._noise_rules.append((event, predicate))
+
+    def clear_noise_rules(self) -> None:
+        """清空全部噪音规则（含默认规则）。"""
+        with self._lock:
+            self._noise_rules.clear()
 
     def subscribe(self, event: str, callback: Callable[[LogRecord], None]) -> None:
         """订阅指定事件类型：回调接收规范化记录。"""
