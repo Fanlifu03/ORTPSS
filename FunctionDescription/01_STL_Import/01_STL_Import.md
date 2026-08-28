@@ -19,9 +19,9 @@
   → SignalAcquisition.receive → ModuleInteraction.dispatch（按 kind 分发）
   → file_open 处理器（main.py：STL 转交服务调度器）
   → ServiceScheduler.send_signal → ServiceManager.receive_signal（stl_import）
-  → StlImportModule.run（委托：分配内存块 + 调度）
+  → StlImportModule.run（one_shot_compute/：分配内存块 + 调度）
   → ResourceManager.allocate（分配动态内存块 stl_models，核心层）
-  → ComputationModule.run_oneshot（ortpss-svc 线程池异步执行）
+  → ComputationModule.run_oneshot（one_shot_compute/：ortpss-svc 线程池异步执行）
       → trimesh.load 解析 → MemoryWriteModule.write 写入动态内存
       → DisplayModule.display 从内存读回 mesh
   → ResultScheduler.on_result → OutputInteractor.output → Display.show
@@ -243,6 +243,8 @@ def _loop(self) -> None:
 - `push` 只把信号放进 `pending`（同 kind 覆盖为最新），**不执行任何业务逻辑**；
 - 独立守护线程 `ortpss-throttle`（第 1 步 `throttle.start()` 启动）在 `_loop` 中每 50ms 醒一次执行 `flush()`，逐个调用 `sink(signal)`；
 - `sink` 就是 `biz.acquisition.receive`（第 1 步绑定）——**这是交互层进入业务层的唯一出口**。
+
+> 注：`flush()` 空转（`count=0`，无待下发信号）也会上报 `throttle_flush` 日志；日志服务 `LoggingService` 的**噪音抑制**默认静默这类空转日志（仅 `count>0` 时输出），避免 50ms 一次的刷屏。
 
 ### 第 5 步：业务层 receive → dispatch → 命中注册处理器
 

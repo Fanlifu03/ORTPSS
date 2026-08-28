@@ -33,9 +33,11 @@ package "入口（main.py 处理器，ortpss-throttle 线程）" {
 
 package "服务层（ortpss-svc 线程池）" {
   [ServiceManager.receive_signal\n_handle_stl_import] as SM
-  [StlImportModule（执行模块）\nrun / _import_job] as STL
+  package "一次性计算\n(one_shot_compute/)" as ONESHOT {
+    [StlImportModule\nrun / _import_job] as STL
+    [ComputationModule\nrun_oneshot] as CM
+  }
   [ResourceManager.allocate] as RM
-  [ComputationModule\nrun_oneshot（一次性计算）] as CM
   [MemoryWriteModule.write] as MWM
   [DisplayModule.display] as DM
 }
@@ -74,7 +76,7 @@ MW2 --> VP : add_mesh + render
 VP --> VP : OpenGL 视口渲染
 
 FH ..> LOG : file_open
-TH ..> LOG : throttle_flush
+TH ..> LOG : throttle_flush（count>0 时输出，空转被噪音抑制）
 SA ..> LOG : signal_in
 SS ..> LOG : service_send
 SM ..> LOG : service_start / service_stop
