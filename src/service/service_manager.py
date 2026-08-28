@@ -25,10 +25,10 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
-from .execution.computation_module import ComputationModule
 from .execution.network_hardware_comm import NetworkHardwareComm
+from .execution.one_shot_compute.computation_module import ComputationModule
+from .execution.one_shot_compute.stl_import_module import StlImportModule
 from .execution.simulation_step import SimulationStep
-from .execution.stl_import_module import StlImportModule
 from .execution.thread_processor import ThreadProcessor
 from .memory_access.display_module import DisplayModule
 from .memory_access.memory_read_module import MemoryReadModule

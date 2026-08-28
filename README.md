@@ -29,7 +29,7 @@ ORTPSS/
 │   │   ├── service_architecture.pu / .md
 │   │   ├── service_manager.py    # 服务管理器（总入口）
 │   │   ├── memory_access/        # 内存读取 / 写入 / 资源 / 显示模块
-│   │   └── execution/            # 线程处理器 / 计算 / 仿真 / 通信模块
+│   │   └── execution/            # 线程处理器 / 一次性计算(one_shot_compute) / 仿真 / 通信模块
 │   ├── business/                 # 业务层
 │   │   ├── business_architecture.pu / .md
 │   │   ├── business_scheduler.py # 业务调度器（总入口）

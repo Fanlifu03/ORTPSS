@@ -44,12 +44,12 @@
 | 9 | `src/main.py` | 入口 | 组件接线 + 注册 `file_open` 处理器（STL 转交服务层） |
 | 10 | `src/business/scheduler/service_scheduler.py` | 业务 | 业务层 → 服务层桥（`send_signal`） |
 | 11 | `src/service/service_manager.py` | 服务 | `receive_signal` 接收 `stl_import` 任务并委托 STL 导入模块 |
-| 12 | `src/service/execution/stl_import_module.py` | 服务 | STL 导入模块（执行模块）：trimesh 解析 + 分配内存块 + 写入 / 读回（组合资源 / 写入 / 显示 / 计算模块） |
+| 12 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | STL 导入模块（一次性计算）：trimesh 解析 + 分配内存块 + 写入 / 读回（组合资源 / 写入 / 显示 / 计算模块） |
 | 13 | `src/service/memory_access/resource_manager.py` | 服务 | 分配动态内存块（`allocate`） |
 | 14 | `src/service/memory_access/memory_write_module.py` | 服务 | 经线程处理器写入动态内存（含许可校验） |
 | 15 | `src/service/memory_access/memory_read_module.py` | 服务 | 经线程处理器读取动态内存（含许可校验） |
 | 16 | `src/service/memory_access/display_module.py` | 服务 | 从内存取数并回传成果调度器 |
-| 17 | `src/service/execution/computation_module.py` | 服务 | 在线程处理器上异步执行导入任务（`run_oneshot`） |
+| 17 | `src/service/execution/one_shot_compute/computation_module.py` | 服务 | 一次性计算：在线程处理器上异步执行导入任务（`run_oneshot`） |
 | 18 | `src/core/dynamic_memory/` | 核心 | 动态内存管理器 / 内存块（`stl_models` 块存储 mesh） |
 | 19 | `src/business/scheduler/result_scheduler.py` | 业务 | 接收服务层返回的 mesh，输出到交互层 |
 | 20 | `src/interaction/output/output_interactor.py` | 输出 | 成果分发出口 |
@@ -305,7 +305,7 @@ def _on_file_open(sig: dict, biz: Any, log_svc: Any) -> bool:
 
 数据：`str` 路径随 `stl_import` 任务经 `ServiceScheduler.send_signal` 下发（`task_id` 仍为 `open_<path>`）。至此交互层 → 业务层的旅程结束，控制权移交**服务层**。
 
-### 第 7 步：服务层：委托 STL 导入模块分配内存块并调度（ServiceManager → StlImportModule，执行模块）
+### 第 7 步：服务层：委托 STL 导入模块分配内存块并调度（ServiceManager → StlImportModule，执行模块 / one_shot_compute/）
 
 ```python
 # src/service/service_manager.py
@@ -324,7 +324,7 @@ def _handle_stl_import(
 ```
 
 ```python
-# src/service/execution/stl_import_module.py
+# src/service/execution/one_shot_compute/stl_import_module.py
 class StlImportModule:
     def run(
         self, requester, task_id, path, block_name="stl_models",
@@ -341,7 +341,7 @@ class StlImportModule:
         )
 ```
 
-`ServiceManager.receive_signal` 先校验调度授权（`allow_send`，第 1 步启动时 `receive_schedule`），再按 `kind="stl_import"` 命中 `_handle_stl_import`，委托执行模块的 `StlImportModule`：
+`ServiceManager.receive_signal` 先校验调度授权（`allow_send`，第 1 步启动时 `receive_schedule`），再按 `kind="stl_import"` 命中 `_handle_stl_import`，委托执行模块 `one_shot_compute/` 的 `StlImportModule`：
 
 1. `ResourceManager.allocate` → `MemoryWriteModule.allocate` → `DynamicMemoryManager.allocate`：在**核心层**分配 `stl_models` 动态内存块；
 2. `ComputationModule.run_oneshot`：把 `_import_job` 作为**一次性计算**提交到**线程处理器**（`ortpss-svc` 线程池）异步执行，进度回传（0.0 → 1.0）。
@@ -349,7 +349,7 @@ class StlImportModule:
 ### 第 8 步：导入任务：trimesh 解析 STL + 写入动态内存（一次性计算，ortpss-svc 线程）
 
 ```python
-# src/service/execution/stl_import_module.py
+# src/service/execution/one_shot_compute/stl_import_module.py
 def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     """在服务层线程中：trimesh 解析 STL -> 写入动态内存 -> 读回显示。"""
     import trimesh

@@ -38,8 +38,9 @@
 │   └── 显示模块 (DisplayModule)
 ├── 执行模块 (ExecutionModule)
 │   ├── 计算模块 (ComputationModule)
-│   │   ├── 一次性计算 (OneShotCompute)
-│   │   ├── STL 导入模块 (StlImportModule)
+│   │   ├── 一次性计算 (OneShotCompute)（one_shot_compute/）
+│   │   │   ├── 一次性计算 (ComputationModule)
+│   │   │   └── STL 导入模块 (StlImportModule)
 │   │   └── 周期仿真步进 (SimulationStep)
 │   │       └── 仿真定时器 (SimulationTimer)
 │   └── 网络/硬件通信模块 (Network/HardwareComm)
@@ -63,8 +64,8 @@
 
 | 组件 | 职责 |
 | --- | --- |
-| 一次性计算 | 一次性计算任务（异步执行） |
-| STL 导入模块 | 在一次性计算中用 trimesh 解析 STL，解析数据经线程处理器 + 动态内存许可写入内存块；资源管理器 / 显示模块经线程处理器从动态内存读取 STL 模型 |
+| 一次性计算 (OneShotCompute) | 一次性计算任务（异步执行）；位于执行模块 `one_shot_compute/` 文件夹，对应 `ComputationModule`（`run_oneshot`） |
+| STL 导入模块 | 与一次性计算同处 `one_shot_compute/` 文件夹；在一次性计算中用 trimesh 解析 STL，解析数据经线程处理器 + 动态内存许可写入内存块；资源管理器 / 显示模块经线程处理器从动态内存读取 STL 模型 |
 | 周期仿真步进 | 周期仿真（含仿真定时器，定时触发） |
 | 网络/硬件通信模块 | 异步收发外部数据 |
 
@@ -128,7 +129,7 @@
 | 服务管理器 | 服务管理器 | 服务层总入口 |
 | 内存访问模块 | 内存读取 / 写入 / 资源 / 显示模块 | 保持一致 |
 | 执行模块 | 计算模块（含 STL 导入）+ 网络/硬件通信模块 | 保持一致 |
-| 计算模块 | 一次性计算 + STL 导入 + 周期仿真步进（含仿真定时器） | 细化为子模块 |
+| 计算模块 | 一次性计算（one_shot_compute/，含 STL 导入）+ 周期仿真步进（含仿真定时器） | 细化为子模块 |
 | 线程处理器 | 线程处理器 | 统一异步执行 |
 
 ---
@@ -149,11 +150,13 @@ src/service/
 └── execution/                     # 执行模块
     ├── __init__.py
     ├── thread_processor.py        # 线程处理器（统一异步执行）
-    ├── computation_module.py      # 计算模块（一次性计算）
-    ├── stl_import_module.py       # STL 导入模块（trimesh 解析 + 存入动态内存）
+    ├── one_shot_compute/          # 一次性计算（计算模块）
+    │   ├── __init__.py
+    │   ├── computation_module.py  # 一次性计算（ComputationModule / run_oneshot）
+    │   └── stl_import_module.py   # STL 导入模块（trimesh 解析 + 存入动态内存）
     ├── simulation_timer.py        # 仿真定时器
     ├── simulation_step.py         # 周期仿真步进
     └── network_hardware_comm.py   # 网络 / 硬件通信模块
 ```
 
-> 说明：代码结构遵循核心区惯例（模块直接位于层目录下）。服务管理器通过 `receive_signal(task_id, kind, ...)` 接收业务层信号并分发到对应模块，信号类型包括 `compute` / `stl_import` / `simulation_start` / `simulation_stop` / `simulation_step` / `comm_send` / `allocate` / `release` / `read` / `write` / `display`。其中 `stl_import` 由服务管理器分发到 **STL 导入模块**（执行模块 / 一次性计算）执行：分配动态内存块 → 在一次性计算中用 **trimesh** 解析 STL → 解析数据经内存写入模块（线程处理器执行 + 动态内存管理器许可）写入动态内存块；之后**资源管理器 / 显示模块**经内存读取模块（线程处理器）从动态内存读取 STL 模型用于监控 / 回传成果调度器显示。
+> 说明：代码结构遵循核心区惯例（模块直接位于层目录下）。**一次性计算** 与 **STL 导入模块** 独立位于执行模块下的 `one_shot_compute/` 文件夹（对应架构「计算模块 → 一次性计算」）。服务管理器通过 `receive_signal(task_id, kind, ...)` 接收业务层信号并分发到对应模块，信号类型包括 `compute` / `stl_import` / `simulation_start` / `simulation_stop` / `simulation_step` / `comm_send` / `allocate` / `release` / `read` / `write` / `display`。其中 `stl_import` 由服务管理器分发到 **STL 导入模块**（`one_shot_compute/`，一次性计算）执行：分配动态内存块 → 在一次性计算中用 **trimesh** 解析 STL → 解析数据经内存写入模块（线程处理器执行 + 动态内存管理器许可）写入动态内存块；之后**资源管理器 / 显示模块**经内存读取模块（线程处理器）从动态内存读取 STL 模型用于监控 / 回传成果调度器显示。

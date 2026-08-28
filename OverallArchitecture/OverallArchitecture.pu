@@ -56,7 +56,10 @@ package "服务层 (Service)" as svc #FFF2CC {
 
     package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
         package "计算模块\nComputationModule" as Compute_Module #D7E7F8 {
-            component "一次性计算\nOneShotCompute" as Compute_OneShot
+            package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
+                component "一次性计算\nComputationModule" as Compute_OneShot
+                component "STL 导入模块\nStlImportModule" as Svc_StlImport
+            }
             package "周期仿真步进\nSimulationStep" as Compute_SimStep #E8F0FE {
                 component "仿真定时器\nSimulationTimer" as Core_Timer
             }

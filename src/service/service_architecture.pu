@@ -28,8 +28,10 @@ package "服务层 (Service)" as svc #FFF2CC {
     ' --- 执行模块 ---
     package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
         package "计算模块\nComputationModule" as Compute_Module #D7E7F8 {
-            component "一次性计算\nOneShotCompute" as Compute_OneShot
-            component "STL 导入模块\nStlImportModule" as Svc_StlImport
+            package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
+                component "一次性计算\nComputationModule" as Compute_OneShot
+                component "STL 导入模块\nStlImportModule" as Svc_StlImport
+            }
             package "周期仿真步进\nSimulationStep" as Compute_SimStep #E8F0FE {
                 component "仿真定时器\nSimulationTimer" as Core_Timer
             }
@@ -70,7 +72,7 @@ Svc_Res --> Svc_Read : 调用读取
 Svc_Res --> Svc_Write : 调用写入
 Svc_Display --> Svc_Read : 获取数据
 
-' --- STL 导入模块（执行模块 / 一次性计算） ---
+' --- STL 导入模块（一次性计算 / one_shot_compute/） ---
 Svc_StlImport --> Compute_OneShot : 解析 STL（trimesh）
 Svc_StlImport --> Svc_Res : 分配内存块
 Svc_StlImport --> Svc_Write : 写入解析数据
