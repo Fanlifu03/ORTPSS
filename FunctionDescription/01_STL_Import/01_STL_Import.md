@@ -45,7 +45,7 @@
 | 10 | `src/business/scheduler/service_scheduler.py` | 业务 | 业务层 → 服务层桥（`send_signal`） |
 | 11 | `src/service/service_manager.py` | 服务 | `receive_signal` 接收 `stl_import` 任务并委托 STL 导入模块 |
 | 12 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | STL 导入模块（一次性计算）：trimesh 解析 + 分配内存块 + 写入 / 读回（组合资源 / 写入 / 显示 / 计算模块） |
-| 13 | `src/service/memory_access/resource_manager.py` | 服务 | 分配动态内存块（`allocate`） |
+| 13 | `src/service/memory_access/resource_manager/allocator.py` | 服务 | 分配动态内存块（`allocate`，经门面 `ResourceManager`） |
 | 14 | `src/service/memory_access/memory_write_module.py` | 服务 | 经线程处理器写入动态内存（含许可校验） |
 | 15 | `src/service/memory_access/memory_read_module.py` | 服务 | 经线程处理器读取动态内存（含许可校验） |
 | 16 | `src/service/memory_access/display_module.py` | 服务 | 从内存取数并回传成果调度器 |

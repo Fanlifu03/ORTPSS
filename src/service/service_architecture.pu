@@ -21,7 +21,12 @@ package "服务层 (Service)" as svc #FFF2CC {
     package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
         component "内存读取模块\nMemoryReadModule" as Svc_Read
         component "内存写入模块\nMemoryWriteModule" as Svc_Write
-        component "资源管理器\nResourceManager" as Svc_Res
+        package "资源管理器\nResourceManager\n(resource_manager/)" as Res_Manager #E8F0FE {
+            component "门面\nResourceManager" as Svc_Res
+            component "分配器\nAllocator" as Svc_Res_Alloc
+            component "释放器\nReleaser" as Svc_Res_Rel
+            component "监控器\nMonitor" as Svc_Res_Mon
+        }
         component "显示模块\nDisplayModule" as Svc_Display
     }
 
@@ -68,15 +73,16 @@ Core_Compute --> Exec_Module : 取消信号
 Exec_Module --> Core_Compute : 进度/错误
 
 ' --- 内存访问模块内部 ---
-Svc_Res --> Svc_Read : 调用读取
-Svc_Res --> Svc_Write : 调用写入
+Svc_Res_Alloc --> Svc_Write : 分配（调用写入）
+Svc_Res_Rel --> Svc_Write : 释放（调用写入）
+Svc_Res_Mon --> Svc_Read : 监控（调用读取）
 Svc_Display --> Svc_Read : 获取数据
 
 ' --- STL 导入模块（一次性计算 / one_shot_compute/） ---
 Svc_StlImport --> Compute_OneShot : 解析 STL（trimesh）
 Svc_StlImport --> Svc_Res : 分配内存块
 Svc_StlImport --> Svc_Write : 写入解析数据
-Svc_Res --> Svc_Read : 读取 STL 模型（经线程处理器）
+Svc_Res_Mon --> Svc_Read : 读取 STL 模型（经线程处理器）
 Svc_Display --> Svc_Read : 读取 STL 模型（经线程处理器）
 
 ' --- 执行模块内部 ---
