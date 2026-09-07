@@ -91,10 +91,11 @@ class ServiceManager:
             thread_processor=self._thread_processor,
             log_service=log_service,
         )
-        # STL 导入模块（执行模块：组合资源 / 写入 / 显示 + 一次性计算）
+        # STL 导入模块（执行模块：线程处理器直写动态内存 + 显示回传；
+        # 块分配由本管理器经外部动态内存管理器任务化下发，不经资源管理器）
         self._stl_import = StlImportModule(
-            resource_manager=self._resource,
-            memory_write_module=self._write,
+            thread_processor=self._thread_processor,
+            dynamic_memory_manager=dyn_mgr,
             display_module=self._display,
             computation_module=self._computation,
             log_service=log_service,
@@ -287,11 +288,19 @@ class ServiceManager:
     def _handle_stl_import(
         self, task_id: str, path: str, block_name: str = "stl_models"
     ) -> None:
-        """导入 STL：委托 STL 导入模块（内存访问模块）。
+        """导入 STL：分配（任务化）+ 调度解析作业（执行模块）。
 
-        StlImportModule 组合资源管理器 / 内存写入模块 / 显示模块，
-        在计算模块（线程处理器）上异步完成解析 + 内存写入 + 显示回传。
+        块分配由服务管理器经外部动态内存管理器任务化下发
+        （receive_task：登记任务 + 同步建块，分配完成有状态可查）；
+        解析 / 写入 / 显示回传由 STL 导入模块在计算模块
+        （线程处理器）上异步执行，处理结果直接落地动态内存（经许可）。
         """
+        ext = self._memory_manager.external if self._memory_manager is not None else None
+        if ext is None or not ext.receive_task(task_id, block_name):
+            self._report_error(
+                task_id, RuntimeError(f"allocate failed: {block_name}")
+            )
+            return
         self._stl_import.run(
             self._requester,
             task_id,
@@ -346,12 +355,10 @@ class ServiceManager:
                         task["status"] = "error"
                         task["error"] = RuntimeError(f"allocate failed: {block_name}")
         else:
-            block = self._resource.allocate(self._requester, block_name)
-            with self._lock:
-                task = self._tasks.get(task_id)
-                if task is not None:
-                    task["status"] = "done" if block is not None else "error"
-                    task["result"] = {"block": block_name} if block is not None else None
+            self._report_error(
+                task_id,
+                RuntimeError("external dynamic memory manager not set"),
+            )
 
     def _handle_release(self, task_id: str, block_name: str) -> None:
         """释放动态内存块（内存访问模块 / 资源管理器）。"""

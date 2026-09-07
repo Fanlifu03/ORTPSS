@@ -31,18 +31,18 @@ package "入口（main.py 处理器，ortpss-throttle 线程）" {
   [_on_file_open] as FO
 }
 
-package "服务层（ortpss-svc 线程池）" {
-  [ServiceManager.receive_signal\n_handle_stl_import] as SM
+package "服务层（ortpss-throttle 分配 / ortpss-svc 执行）" {
+  [ServiceManager.receive_signal\n_handle_stl_import（任务化分配）] as SM
   package "一次性计算\n(one_shot_compute/)" as ONESHOT {
     [StlImportModule\nrun / _import_job] as STL
     [ComputationModule\nrun_oneshot] as CM
   }
-  [ResourceManager.allocate] as RM
-  [MemoryWriteModule.write] as MWM
-  [DisplayModule.display] as DM
+  [MemoryReadModule\n（GUI 监控链路）] as MRM
+  [DisplayModule\ndisplay_value] as DM
 }
 
 package "核心层（动态内存）" {
+  [ExternalDynamicMemoryManager\nreceive_task（任务化分配）] as EXT
   [DynamicMemoryManager\nstl_models 块] as DYN
 }
 
@@ -59,15 +59,14 @@ SA --> MI : dispatch(signal)
 MI --> FO : 命中注册处理器
 FO --> SS : send_signal(task_id, "stl_import", path)
 SS --> SM : receive_signal（stl_import）
+SM --> EXT : receive_task（任务化分配，登记 + 建块）
+EXT --> DYN : 同步建块 stl_models
 SM --> STL : 委托（stl_import）
-STL --> RM : allocate("stl_models")
-RM --> DYN : 分配动态内存块
 STL --> CM : run_oneshot（一次性计算）
 CM --> CM : trimesh.load(path) → Trimesh
-CM --> MWM : write(block, "mesh", mesh)
-MWM --> DYN : block.set("mesh", mesh)
-CM --> DM : display(block, "mesh")
-DM --> DYN : 读回 mesh
+CM --> DYN : 直写 block.set（经许可，版本自增）
+CM --> CM : 直读回 mesh（同一 worker）
+CM --> DM : display_value 回传
 DM --> RS : on_result(mesh)
 RS --> OI : output(mesh)
 OI --> DP : display.show(mesh)

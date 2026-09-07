@@ -14,7 +14,6 @@ skinparam linetype ortho
 ' ===================== 资源管理器（门面 + 子组件） =====================
 package "资源管理器\nResourceManager\n(resource_manager/)" as Res_Manager #D7E7F8 {
     component "门面\nResourceManager" as Facade #D7E7F8
-    component "分配器\nAllocator" as Alloc #E8F0FE
     component "释放器\nReleaser" as Rel #E8F0FE
     component "监控器\nMonitor" as Mon #E8F0FE
 }
@@ -22,23 +21,22 @@ package "资源管理器\nResourceManager\n(resource_manager/)" as Res_Manager #
 ' ===================== 协作对象 =====================
 component "内存写入模块\nMemoryWriteModule" as Svc_Write #FFF2CC
 component "内存读取模块\nMemoryReadModule" as Svc_Read #FFF2CC
-component "STL 导入模块\nStlImportModule" as Svc_StlImport #FFF2CC
+component "外部动态内存管理器\nExternalDynamicMemoryManager\n（分配不经资源管理器）" as Core_Ext #E9F7EF
 component "服务管理器\nServiceManager" as Svc_Manager #FFF2CC
 
 ' ===================== 关系 =====================
-Svc_StlImport --> Facade : 分配内存块
 Svc_Manager --> Facade : release
-Facade --> Alloc : 委托（分配）
 Facade --> Rel : 委托（释放）
 Facade --> Mon : 委托（监控）
-Alloc --> Svc_Write : allocate
 Rel --> Svc_Write : release
 Mon --> Svc_Read : read
+Svc_Manager --> Core_Ext : 分配任务（receive_task，不经本包）
 
 note bottom of Facade
   **职责**
-  组合分配器 / 释放器 / 监控器，
-  对外接口与拆分前一致
+  组合释放器 / 监控器，统一对外；
+  块分配由服务管理器经外部
+  动态内存管理器任务化下发
 end note
 
 @enduml

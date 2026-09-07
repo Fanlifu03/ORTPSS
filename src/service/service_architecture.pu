@@ -23,7 +23,6 @@ package "服务层 (Service)" as svc #FFF2CC {
         component "内存写入模块\nMemoryWriteModule" as Svc_Write
         package "资源管理器\nResourceManager\n(resource_manager/)" as Res_Manager #E8F0FE {
             component "门面\nResourceManager" as Svc_Res
-            component "分配器\nAllocator" as Svc_Res_Alloc
             component "释放器\nReleaser" as Svc_Res_Rel
             component "监控器\nMonitor" as Svc_Res_Mon
         }
@@ -73,17 +72,13 @@ Core_Compute --> Exec_Module : 取消信号
 Exec_Module --> Core_Compute : 进度/错误
 
 ' --- 内存访问模块内部 ---
-Svc_Res_Alloc --> Svc_Write : 分配（调用写入）
 Svc_Res_Rel --> Svc_Write : 释放（调用写入）
 Svc_Res_Mon --> Svc_Read : 监控（调用读取）
 Svc_Display --> Svc_Read : 获取数据
 
 ' --- STL 导入模块（一次性计算 / one_shot_compute/） ---
 Svc_StlImport --> Compute_OneShot : 解析 STL（trimesh）
-Svc_StlImport --> Svc_Res : 分配内存块
-Svc_StlImport --> Svc_Write : 写入解析数据
-Svc_Res_Mon --> Svc_Read : 读取 STL 模型（经线程处理器）
-Svc_Display --> Svc_Read : 读取 STL 模型（经线程处理器）
+Svc_StlImport --> Compute_DynBlock : 处理结果直写（经许可）
 
 ' --- 执行模块内部 ---
 Compute_OneShot --> Core_Thread : 异步计算
@@ -104,8 +99,9 @@ Scheduler_Compute --> Core_Compute : 信号/取消信号
 Svc_Display --> App_Result : 返回数据
 
 ' --- 服务层 -> 核心区 ---
-Core_Compute --> Core_Signal : 发送任务
+Core_Compute --> Core_Signal : 发送任务（含任务化分配）
 Core_Signal --> Core_Compute : 返回任务管理情况
+Core_Signal --> DynMem_Manager : 发起分配
 Core_Thread --> Compute_DynBlock : 处理结果/读写(经许可)
 DynMem_Manager --> Core_Thread : 许可
 

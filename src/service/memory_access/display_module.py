@@ -80,6 +80,14 @@ class DisplayModule:
 
         return read.read_async(requester, block_name, path, callback=_on_data, default=default)
 
+    def display_value(self, value: Any) -> None:
+        """回传已在手的数据（执行路径直读场景）。
+
+        线程处理器上的执行作业直读动态内存后，值已在手：
+        经本方法回传成果调度器，不再经读取模块回投线程池。
+        """
+        self._dispatch(value)
+
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------
