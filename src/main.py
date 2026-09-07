@@ -7,8 +7,9 @@
 - 交互层：InputInteractor / ThrottleCoalescer / FileHandler / ViewportInteraction
           / OutputInteractor / Display / FileWriter
 - 层外：LoggingService（一份日志看全局，注入四层）
-- GUI：MainWindow（工具栏 / 菜单 / 3D 视口 / 日志面板 / 资源监控面板）
-  资源监控面板经快照提供器周期显示动态内存块（监控器 -> 读取模块 -> 线程处理器）
+- GUI：MainWindow（菜单 / 3D 视口 / 状态栏 / 资源监控面板停靠）
+  资源监控面板由服务层资源管理器自包含创建（resource_manager/ 文件夹：
+  监控器 + 面板，只向下读取，不与上层交流），装配层负责嵌入与启动
 
 运行方式（3D 视口实时渲染）：
     python src/main.py
@@ -61,67 +62,6 @@ def _on_file_open(sig: dict, biz: Any, log_svc: Any) -> bool:
         return biz.service_scheduler.send_signal(task_id, "stl_import", path=path)
     log_svc.info("project_open", path=path, file_type=file_type)
     return True
-
-
-def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
-    """深度优先列出动态内存块中有值的标签路径（限深，防大块拖慢轮询）。"""
-    unset = object()  # 哨兵：区分「未设置值」与「值为 None」
-    paths: list[str] = []
-    stack: list[tuple[str, int]] = [("", 0)]
-    while stack:
-        prefix, depth = stack.pop()
-        for key in block.keys(prefix):
-            path = f"{prefix}.{key}" if prefix else key
-            if block.get(path, unset) is not unset:
-                paths.append(path)
-            if depth < max_depth:
-                stack.append((path, depth + 1))
-    return paths
-
-
-def _make_resource_snapshot(svc: Any, mm: Any) -> Any:
-    """资源监控快照提供器（装配层注入 GUI 面板）。
-
-    块元数据（名称 / 版本 / 状态 / 标签树）取自核心层动态内存管理器；
-    标签值经资源管理器监控器 -> 内存读取模块 -> 线程处理器读取
-    （服务层链路，静默模式避免周期轮询刷日志）。
-    """
-    requester = svc.requester
-    monitor = svc.resource.monitor_component
-
-    def snapshot() -> list[dict]:
-        rows: list[dict] = []
-        dyn = mm.dynamic_memory
-        if dyn is None:
-            return rows
-        for name in dyn.block_names():
-            block = dyn.get_block(name)
-            if block is None:
-                continue
-            closed = block.closed
-            version = block.version
-            paths: list[str] = []
-            if not closed:
-                try:
-                    paths = _iter_block_paths(block)
-                except Exception:  # noqa: BLE001 — 块可能在枚举间被释放
-                    paths = []
-            items = []
-            for path in paths:
-                try:
-                    value = monitor.monitor(
-                        requester, name, path, default=None, timeout=1.0,
-                        log_event=False,
-                    )
-                except Exception as exc:  # noqa: BLE001 — 线程池停止 / 许可缺失
-                    value = f"<读取失败: {exc}>"
-                items.append((path, value))
-            rows.append(
-                {"block": name, "version": version, "closed": closed, "items": items}
-            )
-        return rows
-
-    return snapshot
 
 
 def build_app_context(log_file: str | None = None) -> SimpleNamespace:
@@ -215,6 +155,8 @@ def main() -> int:
         app = QApplication(sys.argv)
         app.setApplicationName("ORTPSS")
         ctx = build_app_context()
+        # 资源监控面板：资源管理器自包含创建（绑定快照），装配层嵌入主窗口
+        resource_panel = ctx.svc.resource.create_panel()
         window = MainWindow(
             log_service=ctx.log_svc,
             business=ctx.biz,
@@ -223,11 +165,11 @@ def main() -> int:
             display=ctx.display,
             file_handler=ctx.file_handler,
             viewport_interaction=ctx.viewport,
+            resource_panel=resource_panel,
         )
-        # 资源监控面板：注入快照提供器并启动周期轮询（程序运行时直接显示）
-        window.resource_panel.set_provider(_make_resource_snapshot(ctx.svc, ctx.mm))
-        window.resource_panel.start()
         window.show()
+        if resource_panel is not None:
+            resource_panel.start()
         ctx.log_svc.info(
             "app_started",
             window="MainWindow",

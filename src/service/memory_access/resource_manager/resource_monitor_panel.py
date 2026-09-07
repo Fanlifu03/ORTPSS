@@ -1,11 +1,13 @@
 """资源监控面板 (ResourceMonitorPanel)。
 
-GUI 组件：实时显示资源管理器监控器所监控的动态内存块：
-- 界面布局来自 `interaction/gui/resource_monitor_panel.ui`（运行时经 QUiLoader 加载）
+资源管理器的自包含 UI（与本模块同处 resource_manager/ 文件夹）：
+- 界面布局来自同目录 `resource_monitor_panel.ui`（运行时经 QUiLoader 加载）
 - QTimer 周期轮询「快照提供器」，表格展示：内存块 / 版本 / 状态 / 标签路径 / 数据预览
-- 快照提供器由装配层（main.py）注入：块元数据取自核心层动态内存管理器，
-  标签值经资源管理器监控器 -> 内存读取模块 -> 线程处理器读取（服务层链路，静默模式）
-- 由 MainWindow 以停靠窗口（QDockWidget）承载，程序运行时直接显示
+- 快照提供器由资源管理器门面注入（ResourceManager.create_panel 绑定 snapshot）：
+  块元数据取自核心层动态内存管理器，标签值经监控器 -> 内存读取模块 ->
+  线程处理器读取（静默模式）；整个监控功能不与上层交流，只向下读取
+- 由装配层（main.py）经 MainWindow 以停靠窗口（QDockWidget）承载，
+  程序运行时直接显示
 """
 
 from __future__ import annotations

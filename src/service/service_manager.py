@@ -71,7 +71,8 @@ class ServiceManager:
         )
         self._resource = ResourceManager(
             memory_read_module=self._read,
-            memory_write_module=self._write,
+            dynamic_memory_manager=dyn_mgr,
+            requester=self._requester,
             log_service=log_service,
         )
         self._display = DisplayModule(
@@ -211,11 +212,13 @@ class ServiceManager:
         - "simulation_step"   : 手动步进一步
         - "comm_send"         : 发送外部数据（params: data）
         - "allocate"          : 分配动态内存块（params: block_name）
-        - "release"           : 释放动态内存块（params: block_name）
         - "read"              : 读取动态内存（params: block_name, path, default, callback）
         - "write"             : 写入动态内存（params: block_name, path, value）
         - "display"           : 显示取数（params: block_name, path, default）
         - "config_apply"      : 配置下发生效（params: config）
+
+        注：块释放不经信号链（资源管理器为自包含监控功能，不与上层交流；
+        释放由核心层动态内存管理器 deallocate 提供）。
         """
         if not self.scheduled:
             return False
@@ -260,7 +263,6 @@ class ServiceManager:
             "simulation_step": self._handle_simulation_step,
             "comm_send": self._handle_comm_send,
             "allocate": self._handle_allocate,
-            "release": self._handle_release,
             "read": self._handle_read,
             "write": self._handle_write,
             "display": self._handle_display,
@@ -359,15 +361,6 @@ class ServiceManager:
                 task_id,
                 RuntimeError("external dynamic memory manager not set"),
             )
-
-    def _handle_release(self, task_id: str, block_name: str) -> None:
-        """释放动态内存块（内存访问模块 / 资源管理器）。"""
-        ok = self._resource.release(self._requester, block_name)
-        with self._lock:
-            task = self._tasks.get(task_id)
-            if task is not None:
-                task["status"] = "done" if ok else "error"
-                task["result"] = {"released": ok}
 
     def _handle_read(
         self,

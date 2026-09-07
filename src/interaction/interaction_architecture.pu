@@ -35,7 +35,6 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
         component "主窗口\nMainWindow\n(.ui / QUiLoader)" as GUI_Window
         component "文件导入对话框\nFileImportDialog" as GUI_Dialog
         component "3D 视口\nViewportWidget" as GUI_Viewport
-        component "资源监控面板\nResourceMonitorPanel" as GUI_Panel
     }
 }
 
@@ -74,12 +73,5 @@ App_Result --> App_Output : 输出内容
 ' --- 交互层 -> 日志服务（日志事件，横切关注点） ---
 App_Input --> Log_Service : 日志事件
 App_Output --> Log_Service : 日志事件
-
-note bottom of GUI_Panel
-  周期轮询装配层注入的快照提供器：
-  块元数据取自核心层动态内存管理器，
-  标签值经资源管理器监控器（静默模式）
-  -> 内存读取模块 -> 线程处理器读取
-end note
 
 @enduml
