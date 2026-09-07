@@ -1,67 +1,100 @@
 @startuml ResourceManagerFlow
 ' 功能二：资源管理器（释放 / 监控）数据流图（与 02_ResourceManager.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：包结构 / 配色 / 组件别名与总体架构图一致，
+' 只保留本功能涉及的组件；两条独立链路分别编号（释放 R1-R7，监控 M1-M7），
+' 虚线为辅助关系。块分配不经资源管理器（服务管理器经外部动态内存管理器任务化下发）。
+!theme plain
+
+' ===================== 全局样式（与总体架构图一致） =====================
+title 功能二：资源管理器（释放 / 监控）— 数据流（基于总体架构图简化）
 skinparam componentStyle rectangle
 skinparam packageStyle rectangle
-title 功能二：资源管理器 — 释放 / 监控数据流
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam nodesep 80
+skinparam ranksep 90
 
-package "交互层 / GUI（GUI 线程，QTimer 周期）" {
-  [ResourceMonitorPanel\nrefresh / _populate] as PANEL
+' ===================== 交互层 (Interaction) =====================
+package "交互层 (Interaction)" as pres #FDF3E7 {
+    package "GUI (PySide6)" as pres_gui #FCE4D6 {
+        component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期轮询)" as GUI_Panel
+    }
 }
 
-package "入口（main.py 装配层）" {
-  [快照提供器\n_make_resource_snapshot\n_iter_block_paths] as SNAP
+' ===================== 装配层（main.py，快照提供器） =====================
+component "快照提供器\n_make_resource_snapshot\n(main.py 装配层)" as SNAP
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+    package "业务调度器\nBusinessScheduler" as App_Scheduler #D7E7F8 {
+        component "服务调度器\nServiceScheduler" as Scheduler_Compute
+    }
 }
 
-package "服务层" {
-  [ServiceManager\n_handle_release] as SM
+' ===================== 服务层 (Service) =====================
+package "服务层 (Service)" as svc #FFF2CC {
+    component "服务管理器\nServiceManager" as Core_Compute
 
-  package "资源管理器\n(resource_manager/)" as RM {
-    [门面\nResourceManager] as FACADE
-    [释放器\nReleaser] as REL
-    [监控器\nMonitor] as MON
-  }
+    package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
+        component "内存写入模块\nMemoryWriteModule" as Svc_Write
+        package "资源管理器\n(resource_manager/)" as Res_Manager #E8F0FE {
+            component "门面\nResourceManager" as Svc_Res
+            component "释放器\nReleaser" as Svc_Res_Rel
+            component "监控器\nMonitor" as Svc_Res_Mon
+        }
+    }
 
-  [MemoryWriteModule\nrelease_async] as MWM
-  [MemoryReadModule.read_async] as MRM
-  [线程处理器\nThreadProcessor\n(ortpss-svc)] as TP
+    component "线程处理器\nThreadProcessor" as Core_Thread
 }
 
-package "核心层（动态内存）" {
-  [DynamicMemoryManager\ndeallocate] as DYN
-  [DynamicMemoryBlock\nkeys / get / close] as BLK
+' ===================== 核心层 (Core) =====================
+package "核心层 (Core)" as core #E9F7EF {
+    package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
+        package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
+            component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+            component "动态内存块\nDynamicMemoryBlock" as Compute_DynBlock
+        }
+        component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
+    }
 }
 
-[LoggingService（层外横切）] as LOG
+' ===================== 释放链路（业务层 release 信号，R1-R7） =====================
+' --- R1-R5 业务下发线程（同步等待 future） ---
+Scheduler_Compute --> Core_Compute : R1. release 信号
+Core_Compute --> Svc_Res : R2. _handle_release\n-> release（门面）
+Svc_Res --> Svc_Res_Rel : R3. 委托（释放）
+Svc_Res_Rel --> Svc_Write : R4. release（同步包装）
+Svc_Write --> Core_Thread : R5. 提交释放任务
 
-' ===================== 释放链路 =====================
-SM --> FACADE : release(block_name)
-FACADE --> REL : 委托（释放）
-REL --> MWM : release（同步包装）
-MWM --> TP : submit（释放）
-TP --> DYN : dyn_mgr.deallocate(name)
-DYN --> BLK : block.close()（closed=True）
+' --- R6-R7 ortpss-svc 线程池 ---
+Core_Thread --> DynMem_Manager : R6. deallocate(name)
+DynMem_Manager --> Compute_DynBlock : R7. block.close()\n（closed=True，不可再读写）
 
-' ===================== 监控链路 =====================
-PANEL --> SNAP : QTimer 周期 → provider()
-SNAP --> DYN : block_names / get_block / keys（元数据直读）
-SNAP --> FACADE : monitor(path, log_event=False)
-FACADE --> MON : 委托（监控）
-MON --> MRM : read（同步包装，timeout=1.0）
-MRM --> TP : submit（读取前校验许可）
-TP --> BLK : block.get(path)
+' ===================== 监控链路（GUI 面板周期轮询，M1-M7） =====================
+' --- M1-M3 GUI 线程（QTimer 周期） ---
+GUI_Panel --> SNAP : M1. provider()
+SNAP --> DynMem_Manager : M2. 元数据直读\n（block_names / get_block / keys）
+SNAP --> Svc_Res_Mon : M3. monitor(path)\n（静默 log_event=False）
 
-' ===================== 日志（横切） =====================
-REL ..> LOG : resource_release
-MON ..> LOG : resource_monitor（log_event=True 时；GUI 轮询为静默）
+' --- M4-M6 读取任务提交（ortpss-svc 线程池） ---
+Svc_Res_Mon --> Svc_Read : M4. read（同步包装）
+Svc_Read --> Core_Thread : M5. 提交读取任务\n（许可校验）
+Core_Thread --> Compute_DynBlock : M6. block.get(path)
 
-note bottom of FACADE
-  **门面职责**
-  组合释放器 / 监控器，统一对外；
-  各子组件自身不访问核心层，
-  只做转发与日志。
-  块分配不经资源管理器：
-  由服务管理器经外部动态内存
-  管理器任务化下发（见功能一）
-end note
+' ===================== 辅助关系（虚线） =====================
+DynMem_Manager ..> Core_Thread : 许可（读取前置校验）
+Core_Compute ..> Core_Signal : 任务化分配 receive_task\n（不经资源管理器，见功能一）
+
+legend bottom
+  <b>阅读提示</b>
+  释放链路 R1-R5：业务下发线程（同步等待）；R6-R7 ortpss-svc 线程池。
+  监控链路 M1-M3：GUI 线程（元数据直读核心层，RLock 保护）；
+  M4-M6 ortpss-svc 线程池（GUI 线程等待 timeout=1.0）。
+  资源管理器各子组件自身不访问核心层，只做转发与日志；
+  块分配不经资源管理器。各组件日志事件（层外横切）未画出。
+endlegend
 
 @enduml
