@@ -33,10 +33,15 @@
 │   ├── 视口交互 (ViewportInteraction)
 │   ├── 输入交互器 (InputInteractor)
 │   └── 高频节流器 (ThrottleCoalescer)
-└── 输出 (Output)
-    ├── 输出交互器 (OutputInteractor)
-    ├── 显示 (Display)
-    └── 文件 (FileWriter)
+├── 输出 (Output)
+│   ├── 输出交互器 (OutputInteractor)
+│   ├── 显示 (Display)
+│   └── 文件 (FileWriter)
+└── GUI (PySide6 + pyvistaqt)
+    ├── 主窗口 (MainWindow，.ui 定义经 QUiLoader 加载)
+    ├── 文件导入对话框 (FileImportDialog)
+    ├── 3D 视口 (ViewportWidget)
+    └── 资源监控面板 (ResourceMonitorPanel)
 ```
 
 ### 3.1 输入 (Input)
@@ -57,6 +62,15 @@
 | 显示 | 3D 视口 / 界面显示成果 |
 | 文件 | 成果写入文件（工程文件持久化） |
 
+### 3.3 GUI (PySide6 + pyvistaqt)
+
+| 组件 | 职责 |
+| --- | --- |
+| 主窗口 | 界面装配（.ui 经 QUiLoader 加载）、动作信号、跨线程渲染桥（Qt 信号回 GUI 线程） |
+| 文件导入对话框 | 文件选择（STL / URDF 等过滤器） |
+| 3D 视口 | pyvistaqt 实时 OpenGL 渲染（add_mesh / render） |
+| 资源监控面板 | 右侧停靠，周期轮询装配层注入的快照，显示动态内存块（名称 / 版本 / 标签 / 预览） |
+
 ---
 
 ## 4. 交互层内部关系
@@ -69,6 +83,10 @@
 | 高频事件 | 输入交互器 → 高频节流器 | 待节流 |
 | 显示信号 | 输出交互器 → 显示 | 渲染显示 |
 | 文件信号 | 输出交互器 → 文件 | 写入文件 |
+| 菜单动作 | 主窗口 → 文件（FileHandler） | 导入文件入口（对话框选路径） |
+| Qt 显示信号 | 显示 → 主窗口 | 跨线程回 GUI 线程（唯一跨线程移交） |
+| 渲染 | 主窗口 → 3D 视口 | add_mesh + render |
+| 监控快照 | 资源监控面板 → 服务层监控器（装配层注入提供器） | 周期轮询动态内存块（静默模式） |
 
 ---
 
@@ -118,6 +136,12 @@ src/interaction/
     ├── output_interactor.py           # 输出交互器（分发到显示与文件）
     ├── display.py                     # 显示（渲染回调，可选绑定 pyvistaqt 视口）
     └── file_writer.py                 # 文件（JSON 持久化读写）
+└── gui/                               # GUI（PySide6 + pyvistaqt）
+    ├── __init__.py
+    ├── main_window.ui / main_window.py    # 主窗口（.ui 定义，QUiLoader 加载）
+    ├── file_import_dialog.py          # 文件导入对话框
+    ├── viewport_widget.py             # 3D 视口（pyvistaqt 实时渲染）
+    └── resource_monitor_panel.ui / .py   # 资源监控面板（动态内存）
 ```
 
 > 说明：代码结构遵循核心区 / 服务层 / 业务层惯例（模块直接位于层目录下）。输入链路：按钮 / 文件 / 视口 → 输入交互器 →（低频直通 / 高频节流）→ 业务层获取输入信号；输出链路：业务层成果调度器 → 输出交互器 → 显示 / 文件。Qt / pyvistaqt 采用惰性导入与回调绑定，无 GUI 环境亦可运行。**资源监控面板**（`gui/resource_monitor_panel.ui` + `.py`）由主窗口以停靠窗口承载，程序运行时直接显示：周期轮询装配层注入的快照提供器，块元数据取自核心层动态内存管理器，标签值经资源管理器监控器（静默模式）→ 内存读取模块 → 线程处理器读取。

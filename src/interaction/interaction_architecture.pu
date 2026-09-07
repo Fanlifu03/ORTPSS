@@ -29,6 +29,14 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
         component "显示\nDisplay" as pres_disp
         component "文件\nFileWriter" as pres_outfile
     }
+
+    ' --- GUI（PySide6 + pyvistaqt） ---
+    package "GUI (PySide6 + pyvistaqt)" as pres_gui #FCE4D6 {
+        component "主窗口\nMainWindow\n(.ui / QUiLoader)" as GUI_Window
+        component "文件导入对话框\nFileImportDialog" as GUI_Dialog
+        component "3D 视口\nViewportWidget" as GUI_Viewport
+        component "资源监控面板\nResourceMonitorPanel" as GUI_Panel
+    }
 }
 
 ' ===================== 层外横切服务 =====================
@@ -53,6 +61,11 @@ App_Input --> Pres_Throttle : 高频事件
 App_Output --> pres_disp : 显示信号
 App_Output --> pres_outfile : 文件信号
 
+' --- GUI：菜单导入 / 跨线程渲染 / 资源监控 ---
+GUI_Window --> pres_file : 菜单动作（经 FileImportDialog 选路径）
+pres_disp --> GUI_Window : Qt 信号（跨线程回 GUI 线程）
+GUI_Window --> GUI_Viewport : add_mesh + render
+
 ' ===================== 边界契约（上游 / 下游） =====================
 ' --- 交互层 -> 业务层 ---
 Pres_Throttle --> Scheduler_In : 低频信号
@@ -61,5 +74,12 @@ App_Result --> App_Output : 输出内容
 ' --- 交互层 -> 日志服务（日志事件，横切关注点） ---
 App_Input --> Log_Service : 日志事件
 App_Output --> Log_Service : 日志事件
+
+note bottom of GUI_Panel
+  周期轮询装配层注入的快照提供器：
+  块元数据取自核心层动态内存管理器，
+  标签值经资源管理器监控器（静默模式）
+  -> 内存读取模块 -> 线程处理器读取
+end note
 
 @enduml
