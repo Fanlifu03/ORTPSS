@@ -1,0 +1,67 @@
+@startuml ResourceManagerFlow
+' 功能二：资源管理器（释放 / 监控）数据流图（与 02_ResourceManager.md 对应）
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+title 功能二：资源管理器 — 释放 / 监控数据流
+
+package "交互层 / GUI（GUI 线程，QTimer 周期）" {
+  [ResourceMonitorPanel\nrefresh / _populate] as PANEL
+}
+
+package "入口（main.py 装配层）" {
+  [快照提供器\n_make_resource_snapshot\n_iter_block_paths] as SNAP
+}
+
+package "服务层" {
+  [ServiceManager\n_handle_release] as SM
+
+  package "资源管理器\n(resource_manager/)" as RM {
+    [门面\nResourceManager] as FACADE
+    [释放器\nReleaser] as REL
+    [监控器\nMonitor] as MON
+  }
+
+  [MemoryWriteModule\nrelease_async] as MWM
+  [MemoryReadModule.read_async] as MRM
+  [线程处理器\nThreadProcessor\n(ortpss-svc)] as TP
+}
+
+package "核心层（动态内存）" {
+  [DynamicMemoryManager\ndeallocate] as DYN
+  [DynamicMemoryBlock\nkeys / get / close] as BLK
+}
+
+[LoggingService（层外横切）] as LOG
+
+' ===================== 释放链路 =====================
+SM --> FACADE : release(block_name)
+FACADE --> REL : 委托（释放）
+REL --> MWM : release（同步包装）
+MWM --> TP : submit（释放）
+TP --> DYN : dyn_mgr.deallocate(name)
+DYN --> BLK : block.close()（closed=True）
+
+' ===================== 监控链路 =====================
+PANEL --> SNAP : QTimer 周期 → provider()
+SNAP --> DYN : block_names / get_block / keys（元数据直读）
+SNAP --> FACADE : monitor(path, log_event=False)
+FACADE --> MON : 委托（监控）
+MON --> MRM : read（同步包装，timeout=1.0）
+MRM --> TP : submit（读取前校验许可）
+TP --> BLK : block.get(path)
+
+' ===================== 日志（横切） =====================
+REL ..> LOG : resource_release
+MON ..> LOG : resource_monitor（log_event=True 时；GUI 轮询为静默）
+
+note bottom of FACADE
+  **门面职责**
+  组合释放器 / 监控器，统一对外；
+  各子组件自身不访问核心层，
+  只做转发与日志。
+  块分配不经资源管理器：
+  由服务管理器经外部动态内存
+  管理器任务化下发（见功能一）
+end note
+
+@enduml
