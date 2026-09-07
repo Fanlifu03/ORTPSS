@@ -26,7 +26,7 @@
   → StlImportModule.run（one_shot_compute/：调度解析作业）
   → ComputationModule.run_oneshot（one_shot_compute/：ortpss-svc 线程池异步执行）
       → trimesh.load 解析 → 处理结果直写动态内存（经许可，版本号自增）
-      → 作业内直读回传 → DisplayModule.display_value
+      → DisplayModule.display_async 异步从内存读回（经读取模块，独立读取任务）
   → ResultScheduler.on_result → OutputInteractor.output → Display.show
   → Qt 信号（跨线程）→ MainWindow._on_display_gui
   → ViewportWidget.add_mesh + render（OpenGL 视口）
@@ -48,8 +48,8 @@
 | 10 | `src/business/scheduler/service_scheduler.py` | 业务 | 业务层 → 服务层桥（`send_signal`） |
 | 11 | `src/service/service_manager.py` | 服务 | `receive_signal` 接收 `stl_import` 任务：经外部动态内存管理器任务化分配，再委托 STL 导入模块 |
 | 12 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | STL 导入模块（一次性计算）：trimesh 解析 + 处理结果直写动态内存（经许可）+ 直读回传（组合显示 / 计算模块） |
-| 13 | `src/service/memory_access/memory_read_module.py` | 服务 | 经线程处理器读取动态内存（含许可校验；GUI 资源监控面板经监控器使用） |
-| 14 | `src/service/memory_access/display_module.py` | 服务 | `display_value` 回传作业直读的 mesh 到成果调度器 |
+| 13 | `src/service/memory_access/memory_read_module.py` | 服务 | 经线程处理器读取动态内存（含许可校验；显示取数与 GUI 监控链路使用） |
+| 14 | `src/service/memory_access/display_module.py` | 服务 | `display_async`：经读取模块异步从内存取数并回传成果调度器（提交即返回，不阻塞作业） |
 | 15 | `src/service/execution/one_shot_compute/computation_module.py` | 服务 | 一次性计算：在线程处理器上异步执行导入任务（`run_oneshot`） |
 | 16 | `src/core/dynamic_memory/` | 核心 | 动态内存管理器 / 内存块（`stl_models` 块存储 mesh） |
 | 17 | `src/business/scheduler/result_scheduler.py` | 业务 | 接收服务层返回的 mesh，输出到交互层 |
@@ -358,7 +358,7 @@ class StlImportModule:
 ```python
 # src/service/execution/one_shot_compute/stl_import_module.py
 def _import_job(self, requester: str, path: str, block_name: str) -> Any:
-    """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 读回显示。"""
+    """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 异步读回显示。"""
     import trimesh
 
     mesh = trimesh.load(path)  # trimesh.Trimesh（顶点 + 面片）
@@ -374,26 +374,60 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     if block is None:
         raise KeyError(f"dynamic memory block not found: {block_name!r}")
     block.set("mesh", mesh)
-    # 显示取数：直读回（同一 worker，无需回投线程池），经显示模块回传
-    value = block.get("mesh", default=None)
+    # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
     if display is not None:
-        display.display_value(value)
+        display.display_async(requester, block_name, "mesh")
     return mesh
 ```
 
 数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set("mesh", mesh)` 写入核心层 `stl_models` 块，**版本号自增**——不回投线程池（避免线程池内工人等待工人）。
 
-### 第 9 步：显示回传（DisplayModule.display_value → ResultScheduler → OutputInteractor → Display）
+### 第 9 步：显示取数回传（DisplayModule.display_async → 内存读取模块 → ResultScheduler → OutputInteractor → Display）
 
 ```python
 # src/service/memory_access/display_module.py
-def display_value(self, value: Any) -> None:
-    """回传已在手的数据（执行路径直读场景）。
+def display_async(
+    self,
+    requester: str,
+    block_name: str,
+    path: str,
+    callback: Callable[[Any], None] | None = None,
+    default: Any = None,
+) -> Any:
+    """异步取数：经读取模块异步取数后回传成果调度器。
 
-    线程处理器上的执行作业直读动态内存后，值已在手：
-    经本方法回传成果调度器，不再经读取模块回投线程池。
+    读取任务提交到线程处理器后立即返回（不阻塞调用方），
+    回调在读取 worker 上执行——执行模块的作业可安全调用
+    （不会造成线程池内工人等待工人）。
     """
-    self._dispatch(value)
+    with self._lock:
+        read = self._read
+    if read is None:
+        return default
+
+    def _on_data(value: Any) -> None:
+        if callback is not None:
+            callback(value)
+        self._dispatch(value)
+
+    return read.read_async(requester, block_name, path, callback=_on_data, default=default)
+```
+
+```python
+# src/service/memory_access/memory_read_module.py read_async（节选）
+        if dyn_mgr is not None and not dyn_mgr.has_permit(requester):
+            raise PermissionError(f"no permit for requester: {requester!r}")
+
+        def _task() -> Any:
+            block = dyn_mgr.get_block(block_name) if dyn_mgr is not None else None
+            if block is None:
+                return default
+            value = block.get(path, default)
+            if callback is not None:
+                callback(value)
+            return value
+
+        return tp.submit(_task)
 ```
 
 ```python
@@ -433,7 +467,7 @@ def show(self, content: Any) -> bool:
     return True
 ```
 
-`DisplayModule.display_value` 把作业内直读回的 `mesh` 经 `_dispatch` 回传 `ResultScheduler.on_result` → `OutputInteractor.output` → `Display.show`。这里走的是**成果回传通路**（`ResultScheduler` → `OutputInteractor.output`），而非旧直通路径的 `output_to_display` 直调。
+`DisplayModule.display_async` 把读取任务**提交**到线程处理器（提交即返回，不阻塞导入作业）；池内 worker 执行读取任务（经许可校验，从 `stl_models` 块**真正读回** mesh）后在回调里 `_dispatch` 回传 `ResultScheduler.on_result` → `OutputInteractor.output` → `Display.show`。这里走的是**成果回传通路**（`ResultScheduler` → `OutputInteractor.output`），而非旧直通路径的 `output_to_display` 直调。
 
 ### 第 10 步：跨线程桥：Qt 信号 → GUI 线程渲染
 
@@ -502,7 +536,7 @@ def render(self) -> None:
 | 任务化分配 | `ExternalDynamicMemoryManager.receive_task` | 任务登记（`allocating` → `allocated`）+ 同步建块 |
 | 解析 STL | `_import_job`（StlImportModule） | `trimesh.Trimesh`（顶点 + 面片） |
 | 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
-| 显示回传 | `DisplayModule.display_value` | 作业内直读回同一 mesh 对象 |
+| 显示回传 | `DisplayModule.display_async` | 经读取模块从内存异步读回 mesh（独立读取任务，许可校验） |
 | 成果输出 | `ResultScheduler → OutputInteractor → Display` | 同一 mesh 对象 |
 | 视口渲染 | `ViewportWidget` | OpenGL 场景对象 |
 
@@ -513,7 +547,8 @@ def render(self) -> None:
 | 第 2–3 步（菜单、对话框、信号打包） | GUI 线程 |
 | 第 4 步（节流定时下发） | `ortpss-throttle`（守护线程，50ms 周期） |
 | 第 5–7 步（业务分发、转交服务层、任务化分配） | `ortpss-throttle`（同一调用链；`receive_task` 同步建块，微秒级） |
-| 第 8–9 步（STL 解析、直写内存、显示回传） | `ortpss-svc`（服务层线程池，`ThreadProcessor`；解析 / 直写 / 直读在同一 worker） |
+| 第 8 步（STL 解析、直写内存） | `ortpss-svc`（服务层线程池，`ThreadProcessor`；解析 / 直写在作业 worker） |
+| 第 9 步（显示取数回传） | `ortpss-svc`（**独立读取任务**：`display_async` 提交后由另一 worker 执行，作业不阻塞） |
 | 第 10–11 步（渲染） | GUI 线程（经 Qt 信号回到） |
 
 注意：`trimesh.load` 解析 STL 发生在**服务层线程池**（`ortpss-svc`）而非节流线程 / GUI 线程——大文件只占用线程池线程，不会阻塞节流下发与界面。
@@ -538,4 +573,4 @@ def render(self) -> None:
 5. **服务层的两道闸门**：`ServiceManager.start()` 时先 `MemoryManager.receive_schedule`（调度授权）再 `ThreadProcessor.request_permit`（内存读写许可）；`receive_signal` 前校验 `allow_send`，读写内存前校验 `has_permit`。两者缺一，任务会被拒绝或抛 `PermissionError`。
 6. **重复导入覆盖语义**：每次导入先任务化分配 `stl_models`（同名新建、旧块被替换），mesh 写入 `mesh` 标签、版本号自增——**最新导入覆盖旧模型**。
 7. **块分配任务化，由服务管理器直接下发**：`ServiceManager._handle_stl_import` 经 `ExternalDynamicMemoryManager.receive_task` 登记任务并同步建块（与工具栏 `allocate` 信号同通道，分配状态可查）；资源管理器不参与分配。
-8. **处理结果直写，不回投线程池**：`_import_job` 已在线程处理器 worker 上，写入前校验许可（`has_permit`）后直接 `block.set` 落地，显示取数同样作业内直读（`display_value` 回传）——避免线程池内工人等待工人（旧路径经写入 / 读取模块各回投一次线程池并阻塞等待）。
+8. **直写 + 异步取数，均不阻塞作业**：`_import_job` 已在线程处理器 worker 上，写入前校验许可（`has_permit`）后直接 `block.set` 落地（不回投线程池）；显示取数经 `display_async` **提交独立读取任务**（读取模块 → 线程处理器，读回后回调回传）——既避免线程池内工人等待工人（旧路径经写入 / 读取模块各回投一次并阻塞等待），又保证显示值是**真正从动态内存读出**的（经许可校验的完整读取链路）。

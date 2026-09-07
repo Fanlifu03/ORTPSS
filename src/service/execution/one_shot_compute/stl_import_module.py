@@ -8,12 +8,14 @@
 - 在一次性计算（线程处理器）上用 trimesh 解析 STL 为网格
 - 解析结果作为处理结果直接落地动态内存块（执行路径：线程处理器直写，
   写入前校验许可——不回投线程池，避免工人等待工人）
-- 显示取数：作业内直读回 mesh，经显示模块回传成果调度器显示
+- 显示取数：经显示模块异步从内存读回（display_async -> 读取模块 ->
+  线程处理器，独立读取任务），回传成果调度器显示（不阻塞本作业）
 
 对应架构关系：
 - 服务管理器 -> STL 导入模块 : 调度（stl_import 信号）
 - STL 导入模块 -> 一次性计算 : 解析 STL（trimesh）
 - STL 导入模块 -> 动态内存块 : 处理结果落地（经线程处理器 + 许可）
+- 显示模块 -> 内存读取模块 : 获取数据（异步取数）
 - 显示模块 -> 成果调度器 : 返回数据
 """
 
@@ -125,12 +127,14 @@ class StlImportModule:
     def _import_job(
         self, requester: str, path: str, block_name: str
     ) -> Any:
-        """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 读回显示。
+        """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 异步读回显示。
 
         - trimesh 惰性导入（解析 STL / OBJ 等为网格）；
         - 解析结果作为处理结果直接落地动态内存块（本作业已在线程处理器
           上执行，写入前校验许可后直写，不回投线程池）；
-        - 从块直读回 mesh，经显示模块回传成果调度器 -> 输出交互器 -> 3D 视口。
+        - 显示取数经显示模块异步发起（display_async：读取模块提交独立
+          读取任务，不阻塞本作业），读回后回传成果调度器
+          -> 输出交互器 -> 3D 视口。
         """
         import trimesh
 
@@ -150,10 +154,9 @@ class StlImportModule:
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
         block.set("mesh", mesh)
-        # 显示取数：直读回（同一 worker，无需回投线程池），经显示模块回传
-        value = block.get("mesh", default=None)
+        # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
         if display is not None:
-            display.display_value(value)
+            display.display_async(requester, block_name, "mesh")
         return mesh
 
     def _fail(

@@ -67,7 +67,12 @@ class DisplayModule:
         callback: Callable[[Any], None] | None = None,
         default: Any = None,
     ) -> Any:
-        """异步取数：经读取模块异步取数后回传成果调度器。"""
+        """异步取数：经读取模块异步取数后回传成果调度器。
+
+        读取任务提交到线程处理器后立即返回（不阻塞调用方），
+        回调在读取 worker 上执行——执行模块的作业可安全调用
+        （不会造成线程池内工人等待工人）。
+        """
         with self._lock:
             read = self._read
         if read is None:
@@ -79,14 +84,6 @@ class DisplayModule:
             self._dispatch(value)
 
         return read.read_async(requester, block_name, path, callback=_on_data, default=default)
-
-    def display_value(self, value: Any) -> None:
-        """回传已在手的数据（执行路径直读场景）。
-
-        线程处理器上的执行作业直读动态内存后，值已在手：
-        经本方法回传成果调度器，不再经读取模块回投线程池。
-        """
-        self._dispatch(value)
 
     # ------------------------------------------------------------------
     # 内部

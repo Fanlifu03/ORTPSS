@@ -79,6 +79,7 @@ Svc_Display --> Svc_Read : 获取数据
 ' --- STL 导入模块（一次性计算 / one_shot_compute/） ---
 Svc_StlImport --> Compute_OneShot : 解析 STL（trimesh）
 Svc_StlImport --> Compute_DynBlock : 处理结果直写（经许可）
+Svc_StlImport --> Svc_Display : display_async（提交读取任务）
 
 ' --- 执行模块内部 ---
 Compute_OneShot --> Core_Thread : 异步计算
@@ -96,7 +97,7 @@ Svc_Write --> Core_Thread : 异步写入
 ' ===================== 边界契约（上游 / 下游） =====================
 ' --- 业务层 -> 服务层 ---
 Scheduler_Compute --> Core_Compute : 信号/取消信号
-Svc_Display --> App_Result : 返回数据
+Svc_Display --> App_Result : 返回数据（经读取模块异步取数）
 
 ' --- 服务层 -> 核心区 ---
 Core_Compute --> Core_Signal : 发送任务（含任务化分配）

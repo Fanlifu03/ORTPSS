@@ -52,6 +52,7 @@ package "服务层 (Service)" as svc #FFF2CC {
     component "服务管理器\nServiceManager" as Core_Compute
 
     package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
         component "显示模块\nDisplayModule" as Svc_Display
     }
 
@@ -95,7 +96,9 @@ Core_Compute --> Svc_StlImport : 10. 委托解析
 Svc_StlImport --> Compute_OneShot : 11. run_oneshot
 Compute_OneShot --> Core_Thread : 12. 提交导入作业
 Core_Thread --> Compute_DynBlock : 13. trimesh 解析结果直写（经许可）
-Svc_StlImport --> Svc_Display : 14. display_value\n（作业内直读回传）
+Svc_StlImport --> Svc_Display : 14. display_async\n（提交读取任务，不阻塞作业）
+Svc_Display --> Svc_Read : 取数（独立读取任务）
+Svc_Read --> Core_Thread : 异步读取（经许可）
 
 ' --- 15-17 成果回传（ortpss-svc 线程） ---
 Svc_Display --> App_Result : 15. 返回数据
