@@ -15,16 +15,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QFile, Signal
+from PySide6.QtCore import Qt, QFile, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
+    QDockWidget,
     QMainWindow,
     QVBoxLayout,
     QWidget,
 )
 
 from .file_import_dialog import FileImportDialog
+from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
 
 # .ui 文件位置（与模块同目录）
@@ -101,8 +103,24 @@ class MainWindow(QMainWindow):
         # 6. 连接动作信号
         self._connect_actions()
 
-        # 7. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
+        # 7. 资源监控面板（资源管理器监控器 -> 动态内存；程序运行时直接显示）
+        self._resource_panel = ResourceMonitorPanel(self)
+        dock = QDockWidget("资源监控（动态内存）", self)
+        dock.setObjectName("resourceMonitorDock")
+        dock.setWidget(self._resource_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+
+        # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
+
+    # ------------------------------------------------------------------
+    # 子组件访问
+    # ------------------------------------------------------------------
+
+    @property
+    def resource_panel(self) -> ResourceMonitorPanel:
+        """资源监控面板（装配层注入快照提供器）。"""
+        return self._resource_panel
 
     # ------------------------------------------------------------------
     # .ui 加载

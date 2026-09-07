@@ -265,6 +265,7 @@ python src/main.py
 | ---- | ---- |
 | `interaction/gui/main_window.py` | `main()` 创建的主窗口，接收 `ctx` 中各组件 |
 | `interaction/gui/viewport_widget.py` | 3D 视口（实时渲染），由 `MainWindow` 注入到 `.ui` 容器 |
+| `interaction/gui/resource_monitor_panel.py` | 资源监控面板（右侧停靠，程序运行时直接显示）；`main()` 注入快照提供器 `_make_resource_snapshot`（块元数据取自核心层，标签值经资源管理器监控器 → 内存读取模块 → 线程处理器静默读取） |
 | `logging_service.py` | 层外日志服务，注入四层 |
 | 四层架构文档 | `core/core_architecture.md` / `service/service_architecture.md` / `business/business_architecture.md` / `interaction/interaction_architecture.md` |
 

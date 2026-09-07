@@ -40,8 +40,13 @@ class Monitor:
         callback: Callable[[Any], None] | None = None,
         default: Any = None,
         timeout: float | None = None,
+        log_event: bool = True,
     ) -> Any:
-        """监控读取：经读取模块读取指定路径数据并回调。"""
+        """监控读取：经内存读取模块读取指定路径数据并回调。
+
+        log_event=False 时静默（不记 resource_monitor 日志），
+        用于 UI 周期轮询等高频读取，避免日志刷屏。
+        """
         with self._lock:
             read = self._read
         if read is None:
@@ -49,7 +54,8 @@ class Monitor:
         value = read.read(requester, block_name, path, default, timeout=timeout)
         if callback is not None:
             callback(value)
-        self._log("resource_monitor", requester, True)
+        if log_event:
+            self._log("resource_monitor", requester, True)
         return value
 
     # ------------------------------------------------------------------
