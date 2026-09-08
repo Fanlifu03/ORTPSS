@@ -2,7 +2,8 @@
 
 资源管理器的自包含 UI（与本模块同处 resource_manager/ 文件夹）：
 - 界面布局来自同目录 `resource_monitor_panel.ui`（运行时经 QUiLoader 加载）
-- QTimer 周期轮询「快照提供器」，表格展示：内存块 / 版本 / 状态 / 标签路径 / 数据预览
+- QTimer 周期轮询「快照提供器」，表格只展示两列：**文件名 / 状态**
+  （文件名取自块内 source 标签——导入作业写入；缺省显示块名）
 - 快照提供器由资源管理器门面注入（ResourceManager.create_panel 绑定 snapshot）：
   块元数据取自核心层动态内存管理器，标签值经监控器 -> 内存读取模块 ->
   线程处理器读取（静默模式）；整个监控功能不与上层交流，只向下读取
@@ -34,9 +35,7 @@ from PySide6.QtWidgets import (
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "resource_monitor_panel.ui"
 
-_PREVIEW_LIMIT = 48
 _STATE_COLORS = {"活动": QColor("#1c7c31"), "已关闭": QColor("#8a8a8a")}
-
 
 class ResourceMonitorPanel(QWidget):
     """资源监控面板：周期轮询快照提供器，展示动态内存块与标签值。"""
@@ -54,15 +53,14 @@ class ResourceMonitorPanel(QWidget):
         self._spin = self._child(QSpinBox, "refreshSpin")
         self._btn = self._child(QPushButton, "refreshBtn")
 
-        # 3. 表格展示配置（只读、整行选择、末列拉伸）
+        # 3. 表格展示配置（只读、整行选择、末列拉伸；两列：文件名 / 状态）
         table = self._table
         table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         table.setAlternatingRowColors(True)
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(True)
-        for column, width in ((0, 100), (1, 56), (2, 64), (3, 130)):
-            table.setColumnWidth(column, width)
+        table.setColumnWidth(0, 180)
 
         # 4. 刷新控件：定时器 + 手动刷新 + 间隔调节
         self._timer = QTimer(self)
@@ -151,37 +149,29 @@ class ResourceMonitorPanel(QWidget):
         self._populate(rows)
 
     def _populate(self, rows: list[dict]) -> None:
-        """按快照重建表格行（每条标签路径一行；空块单独一行）。"""
+        """按快照重建表格行（每块一行：文件名 + 状态）。"""
         table = self._table
         table.setRowCount(0)
-        tag_count = 0
         for entry in rows:
             block = str(entry.get("block", "—"))
-            version = str(entry.get("version", "—"))
             state = "已关闭" if entry.get("closed") else "活动"
-            items = entry.get("items") or []
-            if not items:
-                self._append_row(block, version, state, "（空）", "—")
-                continue
-            for path, value in items:
-                self._append_row(
-                    block, version, state, str(path), self._preview(value)
-                )
-                tag_count += 1
+            items = dict(entry.get("items") or [])
+            filename = str(items.get("source", block))
+            self._append_row(filename, state)
         self._set_status(
-            f"内存块 {len(rows)} · 标签 {tag_count} · 刷新于 {time.strftime('%H:%M:%S')}"
+            f"内存块 {len(rows)} · 刷新于 {time.strftime('%H:%M:%S')}"
         )
 
-    def _append_row(self, block: str, version: str, state: str, path: str, preview: str) -> None:
+    def _append_row(self, filename: str, state: str) -> None:
         """追加表格一行（状态列着色，单元格只读）。"""
         table = self._table
         row = table.rowCount()
         table.insertRow(row)
-        for column, text in enumerate((block, version, state, path, preview)):
+        for column, text in enumerate((filename, state)):
             item = QTableWidgetItem(text)
             item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
             color = _STATE_COLORS.get(text)
-            if color is not None and column == 2:
+            if color is not None and column == 1:
                 item.setForeground(color)
             table.setItem(row, column, item)
 
@@ -189,20 +179,3 @@ class ResourceMonitorPanel(QWidget):
         """更新状态标签（错误红色显示）。"""
         self._status.setText(text)
         self._status.setStyleSheet("color: #b00020;" if error else "")
-
-    # ------------------------------------------------------------------
-    # 数据预览
-    # ------------------------------------------------------------------
-
-    @staticmethod
-    def _preview(value: Any) -> str:
-        """把任意标签值压成一行短预览（类型 + 长度，或截断文本）。"""
-        if value is None:
-            return "—"
-        if isinstance(value, str):
-            return value if len(value) <= _PREVIEW_LIMIT else value[: _PREVIEW_LIMIT - 1] + "…"
-        try:
-            return f"{type(value).__name__}(len={len(value)})"
-        except TypeError:  # 无长度概念的对象
-            text = str(value)
-            return text if len(text) <= _PREVIEW_LIMIT else text[: _PREVIEW_LIMIT - 1] + "…"

@@ -24,7 +24,7 @@
           → MemoryReadModule.read（同步包装）
               → ThreadProcessor（ortpss-svc，提交读取任务，许可校验）
                   → DynamicMemoryBlock.get（标签值）
-  → 表格展示（内存块 / 版本 / 状态 / 标签路径 / 数据预览）
+  → 表格展示（文件名 / 状态）
 ```
 
 ## 2. 使用的代码
@@ -228,7 +228,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
         return tp.submit(_task)
 ```
 
-数据：标签值（如 `trimesh.Trimesh` 网格）经线程处理器从核心层块读出；**读取前校验许可**（`has_permit("service_manager")`，服务层启动时申请）。面板显示前把任意值压成「类型 + 长度」短预览。
+数据：标签值（如 `trimesh.Trimesh` 网格）经线程处理器从核心层块读出；**读取前校验许可**（`has_permit("service_manager")`，服务层启动时申请）。面板取块内 `source` 标签（导入作业写入的源文件名，缺省块名）与关闭状态，展示为「文件名 / 状态」两列。
 
 ## 4. 各阶段数据形态
 
@@ -238,7 +238,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
 | 标签路径 | `_iter_block_paths` | 点分路径 `str`（如 `"mesh"`，限深 4 层） |
 | 标签值 | `Monitor.monitor` | 任意对象（如 `trimesh.Trimesh`） |
 | 面板快照 | `snapshot()` → 面板 | `list[dict]`：`{"block", "version", "closed", "items": [(path, value)]}` |
-| 表格行 | `面板._populate` | 每条标签路径一行，值为「类型 + 长度」预览 |
+| 表格行 | `面板._populate` | 每块一行：文件名（块内 `source` 标签，缺省块名）+ 状态（活动 / 已关闭） |
 
 ## 5. 线程与时序
 

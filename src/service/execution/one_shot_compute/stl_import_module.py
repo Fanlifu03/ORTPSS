@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -153,6 +154,7 @@ class StlImportModule:
         block = dyn_mgr.get_block(block_name)
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
+        block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
         block.set("mesh", mesh)
         # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
         if display is not None:

@@ -373,6 +373,7 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     block = dyn_mgr.get_block(block_name)
     if block is None:
         raise KeyError(f"dynamic memory block not found: {block_name!r}")
+    block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
     block.set("mesh", mesh)
     # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
     if display is not None:
@@ -380,7 +381,7 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     return mesh
 ```
 
-数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set("mesh", mesh)` 写入核心层 `stl_models` 块，**版本号自增**——不回投线程池（避免线程池内工人等待工人）。
+数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set` 写入核心层 `stl_models` 块——`source`（源文件名，供资源监控面板显示）与 `mesh`（网格），**每次写入版本号自增**——不回投线程池（避免线程池内工人等待工人）。
 
 ### 第 9 步：显示取数回传（DisplayModule.display_async → 内存读取模块 → ResultScheduler → OutputInteractor → Display）
 
@@ -535,7 +536,7 @@ def render(self) -> None:
 | 服务任务 | `ServiceScheduler.send_signal` | `(task_id, kind="stl_import", path=...)` |
 | 任务化分配 | `ExternalDynamicMemoryManager.receive_task` | 任务登记（`allocating` → `allocated`）+ 同步建块 |
 | 解析 STL | `_import_job`（StlImportModule） | `trimesh.Trimesh`（顶点 + 面片） |
-| 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
+| 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("source", 文件名)` + `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
 | 显示回传 | `DisplayModule.display_async` | 经读取模块从内存异步读回 mesh（独立读取任务，许可校验） |
 | 成果输出 | `ResultScheduler → OutputInteractor → Display` | 同一 mesh 对象 |
 | 视口渲染 | `ViewportWidget` | OpenGL 场景对象 |

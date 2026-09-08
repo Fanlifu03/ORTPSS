@@ -6,8 +6,8 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>460</width>
-    <height>380</height>
+    <width>300</width>
+    <height>240</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -27,31 +27,16 @@
    <item>
     <widget class="QTableWidget" name="blocksTable">
      <property name="columnCount">
-      <number>5</number>
+      <number>2</number>
      </property>
      <column>
       <property name="text">
-       <string>内存块</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>版本</string>
+       <string>文件名</string>
       </property>
      </column>
      <column>
       <property name="text">
        <string>状态</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>标签路径</string>
-      </property>
-     </column>
-     <column>
-      <property name="text">
-       <string>数据预览</string>
       </property>
      </column>
     </widget>
