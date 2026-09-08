@@ -1,7 +1,8 @@
 """冒烟测试：验证 STL 经服务层写入动态内存的新链路（无 GUI）。
 
-运行：
-    D:/Miniconda3src/envs/robot_sim/python.exe _smoke_stl_import.py
+运行（需先激活 conda 环境，PCA 计算依赖 BLAS/LAPACK DLL）：
+    conda activate robot_sim
+    python _smoke_stl_import.py
 """
 
 from __future__ import annotations

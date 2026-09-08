@@ -25,7 +25,7 @@
       → DynamicMemoryManager.allocate（核心层 stl_models 块）
   → StlImportModule.run（one_shot_compute/：调度解析作业）
   → ComputationModule.run_oneshot（one_shot_compute/：ortpss-svc 线程池异步执行）
-      → trimesh.load 解析 → 处理结果直写动态内存（经许可，版本号自增）
+      → trimesh.load 解析 + 顶点协方差 PCA（主轴 / 方差 / 质心）→ 处理结果直写动态内存（经许可，版本号自增）
       → DisplayModule.display_async 异步从内存读回（经读取模块，独立读取任务）
   → ResultScheduler.on_result → OutputInteractor.output → Display.show
   → Qt 信号（跨线程）→ MainWindow._on_display_gui
@@ -47,7 +47,7 @@
 | 9 | `src/main.py` | 入口 | 组件接线 + 注册 `file_open` 处理器（STL 转交服务层） |
 | 10 | `src/business/scheduler/service_scheduler.py` | 业务 | 业务层 → 服务层桥（`send_signal`） |
 | 11 | `src/service/service_manager.py` | 服务 | `receive_signal` 接收 `stl_import` 任务：经外部动态内存管理器任务化分配，再委托 STL 导入模块 |
-| 12 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | STL 导入模块（一次性计算）：trimesh 解析 + 处理结果直写动态内存（经许可）+ 直读回传（组合显示 / 计算模块） |
+| 12 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | STL 导入模块（一次性计算）：trimesh 解析 + 顶点协方差 PCA（主轴 / 方差 / 质心）+ 处理结果直写动态内存（经许可）+ 异步读回（组合显示 / 计算模块） |
 | 13 | `src/service/memory_access/memory_read_module.py` | 服务 | 经线程处理器读取动态内存（含许可校验；显示取数与 GUI 监控链路使用） |
 | 14 | `src/service/memory_access/display_module.py` | 服务 | `display_async`：经读取模块异步从内存取数并回传成果调度器（提交即返回，不阻塞作业） |
 | 15 | `src/service/execution/one_shot_compute/computation_module.py` | 服务 | 一次性计算：在线程处理器上异步执行导入任务（`run_oneshot`） |
@@ -353,18 +353,19 @@ class StlImportModule:
 1. **任务化分配**：`ext.receive_task(task_id, block_name)` —— 外部动态内存管理器**登记任务**（状态 `allocating`）并**同步建块**（经动态内存管理器，分配完成后状态转 `allocated`）；分配不走资源管理器 / 写入模块，由服务管理器直接下发（与 `allocate` 信号同通道），块就位后作业才排队；
 2. **调度解析作业**：`StlImportModule.run` 把 `_import_job` 作为**一次性计算**提交到**线程处理器**（`ortpss-svc` 线程池）异步执行，进度回传（0.0 → 1.0）。
 
-### 第 8 步：导入作业：trimesh 解析 + 处理结果直写动态内存（一次性计算，ortpss-svc 线程）
+### 第 8 步：导入作业：trimesh 解析 + PCA 计算 + 处理结果直写动态内存（一次性计算，ortpss-svc 线程）
 
 ```python
 # src/service/execution/one_shot_compute/stl_import_module.py
 def _import_job(self, requester: str, path: str, block_name: str) -> Any:
-    """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 异步读回显示。"""
+    """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。"""
     import trimesh
 
     mesh = trimesh.load(path)  # trimesh.Trimesh（顶点 + 面片）
     if isinstance(mesh, trimesh.Scene):
         geoms = list(mesh.geometry.values())
         mesh = trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
+    pca = self._compute_pca(mesh)
     # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
     with self._lock:
         tp, dyn_mgr, display = self._tp, self._dyn_mgr, self._display
@@ -374,11 +375,35 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     if block is None:
         raise KeyError(f"dynamic memory block not found: {block_name!r}")
     block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
+    block.set("pca", pca)  # 主轴 / 方差 / 质心（主轴对齐、位姿计算基础）
     block.set("mesh", mesh)
     # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
     if display is not None:
         display.display_async(requester, block_name, "mesh")
     return mesh
+```
+
+```python
+# src/service/execution/one_shot_compute/stl_import_module.py
+@staticmethod
+def _compute_pca(mesh: Any) -> dict | None:
+    """顶点协方差 PCA：特征分解得主轴方向、各轴方差与质心。"""
+    try:
+        import numpy as np
+
+        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        if vertices.shape[0] < 3:
+            return None
+        center = vertices.mean(axis=0)
+        values, vectors = np.linalg.eigh(np.cov((vertices - center).T))
+        order = np.argsort(values)[::-1]  # eigh 升序 -> 主成分在前
+        return {
+            "center": center.tolist(),
+            "axes": vectors[:, order].T.tolist(),
+            "values": values[order].tolist(),
+        }
+    except Exception:  # noqa: BLE001 — 退化网格 / 数值异常
+        return None
 ```
 
 数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set` 写入核心层 `stl_models` 块——`source`（源文件名，供资源监控面板显示）与 `mesh`（网格），**每次写入版本号自增**——不回投线程池（避免线程池内工人等待工人）。
@@ -536,7 +561,8 @@ def render(self) -> None:
 | 服务任务 | `ServiceScheduler.send_signal` | `(task_id, kind="stl_import", path=...)` |
 | 任务化分配 | `ExternalDynamicMemoryManager.receive_task` | 任务登记（`allocating` → `allocated`）+ 同步建块 |
 | 解析 STL | `_import_job`（StlImportModule） | `trimesh.Trimesh`（顶点 + 面片） |
-| 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("source", 文件名)` + `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
+| 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("source", 文件名)` + `block.set("pca", {...})` + `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
+| PCA 结果 | `stl_models` 块 `pca` 标签 | `{"center": 质心, "axes": [主轴方向]（方差降序）, "values": [各轴方差]}`；退化网格为 `None` |
 | 显示回传 | `DisplayModule.display_async` | 经读取模块从内存异步读回 mesh（独立读取任务，许可校验） |
 | 成果输出 | `ResultScheduler → OutputInteractor → Display` | 同一 mesh 对象 |
 | 视口渲染 | `ViewportWidget` | OpenGL 场景对象 |

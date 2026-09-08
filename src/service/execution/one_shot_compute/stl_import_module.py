@@ -5,7 +5,8 @@
 
 - 块分配由服务管理器经外部动态内存管理器任务化下发（本模块之前完成，
   作业排队时块必已就位），本模块不再经资源管理器分配
-- 在一次性计算（线程处理器）上用 trimesh 解析 STL 为网格
+- 在一次性计算（线程处理器）上用 trimesh 解析 STL 为网格，
+  并计算顶点协方差 PCA（主轴 / 方差 / 质心，主轴对齐与位姿计算基础）
 - 解析结果作为处理结果直接落地动态内存块（执行路径：线程处理器直写，
   写入前校验许可——不回投线程池，避免工人等待工人）
 - 显示取数：经显示模块异步从内存读回（display_async -> 读取模块 ->
@@ -128,9 +129,11 @@ class StlImportModule:
     def _import_job(
         self, requester: str, path: str, block_name: str
     ) -> Any:
-        """在服务层线程中：trimesh 解析 STL -> 直写动态内存 -> 异步读回显示。
+        """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。
 
         - trimesh 惰性导入（解析 STL / OBJ 等为网格）；
+        - PCA：顶点协方差矩阵特征分解（主轴方向 / 各轴方差 / 质心），
+          作为主轴对齐、位姿计算的基础数据一并落块（退化网格记 None）；
         - 解析结果作为处理结果直接落地动态内存块（本作业已在线程处理器
           上执行，写入前校验许可后直写，不回投线程池）；
         - 显示取数经显示模块异步发起（display_async：读取模块提交独立
@@ -146,6 +149,7 @@ class StlImportModule:
             mesh = (
                 trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
             )
+        pca = self._compute_pca(mesh)
         # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
         with self._lock:
             tp, dyn_mgr, display = self._tp, self._dyn_mgr, self._display
@@ -155,11 +159,36 @@ class StlImportModule:
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
         block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
+        block.set("pca", pca)  # 主轴 / 方差 / 质心（主轴对齐、位姿计算基础）
         block.set("mesh", mesh)
         # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
         if display is not None:
             display.display_async(requester, block_name, "mesh")
         return mesh
+
+    @staticmethod
+    def _compute_pca(mesh: Any) -> dict | None:
+        """顶点协方差 PCA：特征分解得主轴方向、各轴方差与质心。
+
+        返回 {"center": 质心, "axes": [主轴方向...]（方差降序）,
+        "values": [各轴方差...]（降序）}；退化网格（顶点不足等）返回 None。
+        """
+        try:
+            import numpy as np
+
+            vertices = np.asarray(mesh.vertices, dtype=np.float64)
+            if vertices.shape[0] < 3:
+                return None
+            center = vertices.mean(axis=0)
+            values, vectors = np.linalg.eigh(np.cov((vertices - center).T))
+            order = np.argsort(values)[::-1]  # eigh 升序 -> 主成分在前
+            return {
+                "center": center.tolist(),
+                "axes": vectors[:, order].T.tolist(),
+                "values": values[order].tolist(),
+            }
+        except Exception:  # noqa: BLE001 — 退化网格 / 数值异常
+            return None
 
     def _fail(
         self,
