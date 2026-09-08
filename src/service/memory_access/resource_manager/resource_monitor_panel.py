@@ -4,6 +4,8 @@
 - 界面布局来自同目录 `resource_monitor_panel.ui`（运行时经 QUiLoader 加载）
 - QTimer 周期轮询「快照提供器」，表格只展示两列：**文件名 / 状态**
   （文件名取自块内 source 标签——导入作业写入；缺省显示块名）
+- **选中表格行时输出该模型的 PCA**（主轴方向 / 各轴方差 / 质心，
+  取自快照已读回的 pca 标签，不新增读取链路）
 - 快照提供器由资源管理器门面注入（ResourceManager.create_panel 绑定 snapshot）：
   块元数据取自核心层动态内存管理器，标签值经监控器 -> 内存读取模块 ->
   线程处理器读取（静默模式）；整个监控功能不与上层交流，只向下读取
@@ -50,8 +52,10 @@ class ResourceMonitorPanel(QWidget):
         # 2. 取子控件
         self._table = self._child(QTableWidget, "blocksTable")
         self._status = self._child(QLabel, "statusLabel")
+        self._pca = self._child(QLabel, "pcaLabel")
         self._spin = self._child(QSpinBox, "refreshSpin")
         self._btn = self._child(QPushButton, "refreshBtn")
+        self._last_rows: list[dict] = []
 
         # 3. 表格展示配置（只读、整行选择、末列拉伸；两列：文件名 / 状态）
         table = self._table
@@ -61,6 +65,9 @@ class ResourceMonitorPanel(QWidget):
         table.verticalHeader().setVisible(False)
         table.horizontalHeader().setStretchLastSection(True)
         table.setColumnWidth(0, 180)
+
+        # 选中行 -> 输出该模型的 PCA（取自快照缓存，不新增读取）
+        table.itemSelectionChanged.connect(self._on_selection_changed)
 
         # 4. 刷新控件：定时器 + 手动刷新 + 间隔调节
         self._timer = QTimer(self)
@@ -149,7 +156,12 @@ class ResourceMonitorPanel(QWidget):
         self._populate(rows)
 
     def _populate(self, rows: list[dict]) -> None:
-        """按快照重建表格行（每块一行：文件名 + 状态）。"""
+        """按快照重建表格行（每块一行：文件名 + 状态）。
+
+        周期刷新会重建表格：按块名保持选中行（连带 PCA 输出不被刷掉）。
+        """
+        selected = self._selected_block_name()
+        self._last_rows = rows
         table = self._table
         table.setRowCount(0)
         for entry in rows:
@@ -158,9 +170,54 @@ class ResourceMonitorPanel(QWidget):
             items = dict(entry.get("items") or [])
             filename = str(items.get("source", block))
             self._append_row(filename, state)
+        if selected is not None:
+            for row, entry in enumerate(rows):
+                if entry.get("block") == selected:
+                    table.selectRow(row)  # 触发选中变化 -> 刷新 PCA 输出
+                    break
         self._set_status(
             f"内存块 {len(rows)} · 刷新于 {time.strftime('%H:%M:%S')}"
         )
+
+    def _selected_block_name(self) -> str | None:
+        """当前选中行对应的块名（无选中返回 None）。"""
+        model = self._table.selectionModel()
+        indexes = model.selectedRows() if model is not None else []
+        if not indexes:
+            return None
+        row = indexes[0].row()
+        if 0 <= row < len(self._last_rows):
+            return self._last_rows[row].get("block")
+        return None
+
+    def _on_selection_changed(self) -> None:
+        """选中行变化：输出该模型的 PCA（主轴 / 方差 / 质心）。"""
+        model = self._table.selectionModel()
+        indexes = model.selectedRows() if model is not None else []
+        if not indexes:
+            self._pca.setText("PCA：选择表格中的模型，显示主轴 / 方差 / 质心")
+            return
+        row = indexes[0].row()
+        if 0 <= row < len(self._last_rows):
+            items = dict(self._last_rows[row].get("items") or [])
+            self._pca.setText(self._format_pca(items.get("pca")))
+
+    @staticmethod
+    def _format_pca(pca: Any) -> str:
+        """把 pca 标签值格式化为多行文本（主轴 / 方差 / 质心）。"""
+        if not isinstance(pca, dict):
+            return "PCA：无（退化网格或未计算）"
+        lines = []
+        axes = pca.get("axes") or []
+        values = pca.get("values") or []
+        for i, (axis, value) in enumerate(zip(axes, values), 1):
+            axis_text = ", ".join(f"{c:+.3f}" for c in axis)
+            lines.append(f"主轴{i}: [{axis_text}]  方差 {value:.2f}")
+        center = pca.get("center")
+        if center:
+            center_text = ", ".join(f"{c:.3f}" for c in center)
+            lines.append(f"质心: [{center_text}]")
+        return "\n".join(lines) if lines else "PCA：无（退化网格或未计算）"
 
     def _append_row(self, filename: str, state: str) -> None:
         """追加表格一行（状态列着色，单元格只读）。"""

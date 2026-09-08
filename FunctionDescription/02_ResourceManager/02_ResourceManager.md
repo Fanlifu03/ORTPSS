@@ -24,7 +24,7 @@
           → MemoryReadModule.read（同步包装）
               → ThreadProcessor（ortpss-svc，提交读取任务，许可校验）
                   → DynamicMemoryBlock.get（标签值）
-  → 表格展示（文件名 / 状态）
+  → 表格展示（文件名 / 状态；选中行输出该模型 PCA：主轴 / 方差 / 质心）
 ```
 
 ## 2. 使用的代码
@@ -228,7 +228,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
         return tp.submit(_task)
 ```
 
-数据：标签值（如 `trimesh.Trimesh` 网格）经线程处理器从核心层块读出；**读取前校验许可**（`has_permit("service_manager")`，服务层启动时申请）。面板取块内 `source` 标签（导入作业写入的源文件名，缺省块名）与关闭状态，展示为「文件名 / 状态」两列。
+数据：标签值（如 `trimesh.Trimesh` 网格）经线程处理器从核心层块读出；**读取前校验许可**（`has_permit("service_manager")`，服务层启动时申请）。面板取块内 `source` 标签（导入作业写入的源文件名，缺省块名）与关闭状态，展示为「文件名 / 状态」两列；**选中行时输出该模型的 PCA**（`pca` 标签：主轴方向 / 各轴方差 / 质心，取自快照已读回的数据，不新增读取链路；无 PCA 显示「退化网格或未计算」）。
 
 ## 4. 各阶段数据形态
 
@@ -266,4 +266,4 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
 2. **分配 / 释放不在职责内**：分配走服务管理器 → 外部动态内存管理器任务通道（功能一第 7 步）；释放由核心层 `deallocate` 提供，无服务层信号入口（`release` kind 已移除，收到将按未知类型拒绝）。
 3. **两级取数**：块元数据直读核心层（RLock 保护）；标签值经监控器 → 读取模块 → 线程处理器（许可校验、静默模式）。
 4. **UI 惰性加载**：包 `__init__` 不导入面板模块；`create_panel` 失败返回 `None`，无 Qt 环境服务层照常工作。
-5. **轮询自调节**：面板不可见自动暂停（hideEvent），可见恢复（showEvent）；间隔 200–5000ms 可调。
+5. **轮询自调节与选中保持**：面板不可见自动暂停（hideEvent），可见恢复（showEvent）；间隔 200–5000ms 可调；周期刷新重建表格时**按块名保持选中行**（PCA 输出不因刷新丢失）。

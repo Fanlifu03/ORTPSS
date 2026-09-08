@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>300</width>
-    <height>240</height>
+    <height>320</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -39,6 +39,22 @@
        <string>状态</string>
       </property>
      </column>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="pcaLabel">
+     <property name="text">
+      <string>PCA：选择表格中的模型，显示主轴 / 方差 / 质心</string>
+     </property>
+     <property name="wordWrap">
+      <bool>true</bool>
+     </property>
+     <property name="alignment">
+      <set>Qt::AlignLeading|Qt::AlignLeft|Qt::AlignTop</set>
+     </property>
+     <property name="styleSheet">
+      <string>color: #333333; font-family: Consolas, 'Microsoft YaHei', monospace;</string>
+     </property>
     </widget>
    </item>
    <item>
