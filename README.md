@@ -116,6 +116,8 @@ conda env create -f conda/robot_sim_env.yml
 conda activate robot_sim
 ```
 
+> **说明**：推荐先激活环境再运行。程序启动时会自动把当前解释器所在 conda 环境的 `Library\bin` 加入 DLL 搜索路径（自愈），因此经 `python src/main.py` 直接启动也能正常运行；VSCode 调试请使用仓库提供的 `.vscode/launch.json`（指定 robot_sim 解释器，F5 即可）。若 numpy 的 BLAS/LAPACK 仍不可用（如环境损坏），启动自检会给出明确提示并写入 `crash.log`，不会导入时静默退出。
+
 ### 更新环境
 
 当环境定义文件发生变化时，可通过以下命令同步：

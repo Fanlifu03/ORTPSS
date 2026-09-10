@@ -11,6 +11,10 @@
   资源监控面板由服务层资源管理器自包含创建（resource_manager/ 文件夹：
   监控器 + 面板，只向下读取，不与上层交流），装配层负责嵌入与启动
 
+启动自愈：未经 conda activate 启动（如 VSCode 直接 Run）时自动把环境的
+Library\\bin 加入 DLL 搜索路径，避免 numpy BLAS/LAPACK 延迟加载致命崩溃；
+启动时另有 BLAS 子进程自检，不可用则弹窗提示并写入 crash.log。
+
 运行方式（3D 视口实时渲染）：
     python src/main.py
 
@@ -30,6 +34,38 @@ from typing import Any
 _SRC_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
+
+
+def _setup_dll_search_paths() -> None:
+    """未激活 conda 环境启动时，自动补全环境的 DLL 搜索路径。
+
+    未经 `conda activate` 启动（如 VSCode 直接 Run）时，环境的
+    Library\\bin 不在 PATH 上，numpy 的 BLAS/LAPACK DLL 延迟加载失败
+    会以进程级致命异常崩溃（表现为导入模型时程序直接退出）。
+    此处在任何 numpy 加载之前，从 sys.executable 反推环境根目录并
+    把 Library\\bin 加入 PATH 与 DLL 搜索目录——任何启动方式均自愈。
+    """
+    env_root = os.path.dirname(os.path.abspath(sys.executable))
+    candidates = [
+        env_root,
+        os.path.join(env_root, "Library", "bin"),
+        os.path.join(env_root, "Scripts"),
+    ]
+    path_parts = os.environ.get("PATH", "").split(os.pathsep)
+    for directory in candidates:
+        if not os.path.isdir(directory):
+            continue
+        if directory.lower() not in (p.lower() for p in path_parts):
+            path_parts.insert(0, directory)
+            os.environ["PATH"] = os.pathsep.join(path_parts)
+        if hasattr(os, "add_dll_directory"):
+            try:
+                os.add_dll_directory(directory)
+            except OSError:  # noqa: BLE001 — 目录无效等
+                pass
+
+
+_setup_dll_search_paths()
 
 from business.business_scheduler import BusinessScheduler
 from core.dynamic_memory.manager.dynamic_memory_manager import DynamicMemoryManager
@@ -142,6 +178,27 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     )
 
 
+def _blas_ready() -> bool:
+    """探测 numpy 线性代数库（BLAS/LAPACK）是否可用（子进程试探）。
+
+    未激活 conda 环境时 BLAS DLL 延迟加载失败会以进程级致命异常崩溃
+    （Windows fatal exception，try/except 无法捕获）——表现为导入模型
+    时程序直接退出。故在启动时用子进程先行探测，失败给出明确提示。
+    """
+    import subprocess
+
+    code = "import numpy as np; np.linalg.eigh(np.ones((3, 3)))"
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", code],
+            capture_output=True,
+            timeout=30,
+        )
+    except Exception:  # noqa: BLE001 — 子进程创建失败等
+        return False
+    return result.returncode == 0
+
+
 def main() -> int:
     """启动 ORTPSS GUI 应用（带启动错误诊断，避免静默退出）。"""
     import traceback
@@ -154,6 +211,17 @@ def main() -> int:
 
         app = QApplication(sys.argv)
         app.setApplicationName("ORTPSS")
+
+        # BLAS/LAPACK 自检：不可用时 PCA 等线性代数运算会致命崩溃
+        # （进程级异常无法捕获），提前给出明确提示而非导入时静默退出
+        if not _blas_ready():
+            raise RuntimeError(
+                "numpy 线性代数库（BLAS/LAPACK）不可用。\n\n"
+                "原因通常是未激活 conda 环境直接运行 python。\n"
+                "请先执行: conda activate robot_sim\n"
+                "然后再运行: python src/main.py"
+            )
+
         ctx = build_app_context()
         # 资源监控面板：资源管理器自包含创建（绑定快照），装配层嵌入主窗口
         resource_panel = ctx.svc.resource.create_panel()
