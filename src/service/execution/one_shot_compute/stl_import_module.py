@@ -159,7 +159,7 @@ class StlImportModule:
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
         block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
-        block.set("pca", pca)  # 主轴 / 方差 / 质心（主轴对齐、位姿计算基础）
+        block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
         block.set("mesh", mesh)
         # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
         if display is not None:

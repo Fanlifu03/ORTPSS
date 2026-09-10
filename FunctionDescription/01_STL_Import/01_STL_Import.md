@@ -375,7 +375,7 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     if block is None:
         raise KeyError(f"dynamic memory block not found: {block_name!r}")
     block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
-    block.set("pca", pca)  # 主轴 / 方差 / 质心（主轴对齐、位姿计算基础）
+    block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
     block.set("mesh", mesh)
     # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
     if display is not None:
@@ -562,7 +562,7 @@ def render(self) -> None:
 | 任务化分配 | `ExternalDynamicMemoryManager.receive_task` | 任务登记（`allocating` → `allocated`）+ 同步建块 |
 | 解析 STL | `_import_job`（StlImportModule） | `trimesh.Trimesh`（顶点 + 面片） |
 | 内存存储 | `DynamicMemoryManager` `stl_models` 块 | `block.set("source", 文件名)` + `block.set("pca", {...})` + `block.set("mesh", mesh)`（作业直写，经许可；版本号自增） |
-| PCA 结果 | `stl_models` 块 `pca` 标签 | `{"center": 质心, "axes": [主轴方向]（方差降序）, "values": [各轴方差]}`；退化网格为 `None` |
+| PCA 结果 | `stl_models` 块 `pca` 标签 → 资源监控面板 PCA 列 | 块内 `{"center": 质心, "axes": [主轴方向]（方差降序）, "values": [各轴方差]}`（退化网格为 `None`）；面板 PCA 列多行显示全部参数（主轴方向 + 方差 + 质心） |
 | 显示回传 | `DisplayModule.display_async` | 经读取模块从内存异步读回 mesh（独立读取任务，许可校验） |
 | 成果输出 | `ResultScheduler → OutputInteractor → Display` | 同一 mesh 对象 |
 | 视口渲染 | `ViewportWidget` | OpenGL 场景对象 |

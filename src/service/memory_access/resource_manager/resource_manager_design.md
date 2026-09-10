@@ -8,7 +8,7 @@
 | `resource_manager_design.md` | 本文件，资源管理器设计解释 |
 | `resource_manager.py` | 资源管理器（门面）：monitor / snapshot / create_panel |
 | `monitor.py` | 监控器：经内存读取模块读取块内数据 |
-| `resource_monitor_panel.py` / `.ui` | 资源监控面板：自包含 UI（周期轮询快照，表格展示文件名 / 状态；选中行输出模型 PCA） |
+| `resource_monitor_panel.py` / `.ui` | 资源监控面板：自包含 UI（周期轮询快照，表格展示文件名 / 状态 / PCA 全参数） |
 
 ## 2. 定位
 
@@ -26,7 +26,7 @@
 | --- | --- | --- | --- |
 | 门面 (ResourceManager) | `resource_manager.py` | `monitor`（监控读取）/ `snapshot`（快照）/ `create_panel`（UI 工厂） | — |
 | 监控器 (Monitor) | `monitor.py` | 经读取模块读取块内标签值（支持静默） | 内存读取模块 |
-| 监控面板 (ResourceMonitorPanel) | `resource_monitor_panel.py/.ui` | QTimer 周期轮询快照，表格展示（文件名 / 状态），选中行输出 PCA（主轴 / 方差 / 质心） | 门面 `snapshot` |
+| 监控面板 (ResourceMonitorPanel) | `resource_monitor_panel.py/.ui` | QTimer 周期轮询快照，表格展示（文件名 / 状态 / PCA 全参数：主轴 / 方差 / 质心） | 门面 `snapshot` |
 
 ## 4. 协作关系
 
