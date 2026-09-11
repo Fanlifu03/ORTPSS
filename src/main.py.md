@@ -7,8 +7,9 @@
 `main.py` 是 ORTPSS 的**程序入口**，负责：
 
 - 设置模块搜索路径（支持 `python src/main.py` 直接运行）
+- **DLL 搜索路径自愈**：未经 `conda activate` 启动时自动把环境的 `Libraryin` 加入 PATH（避免 numpy BLAS/LAPACK 延迟加载致命崩溃）
 - **装配四层架构 + 层外日志服务**（依赖注入，见 `build_app_context()`）
-- 启动 PySide6 主窗口（`MainWindow`），带**启动错误诊断**（避免静默退出）
+- 启动 PySide6 主窗口（`MainWindow`），带**启动错误诊断**（避免静默退出）：含 BLAS 子进程自检，不可用则弹窗提示
 - 应用退出时优雅停止服务层线程
 
 四层架构一览：
@@ -70,6 +71,8 @@ if _SRC_DIR not in sys.path:
 - `SimpleNamespace` 用于把装配好的组件打包成一个轻量上下文对象（`ctx.xxx` 属性访问）
 
 > 由于这些导入发生在 `sys.path` 修改**之后**，属于"非文件顶部导入"（E402 场景），历史上用 `# noqa: E402` 标注；当前 linter 未启用该规则，故注释已移除。
+
+随后调用 `_setup_dll_search_paths()`（模块导入时立即执行）：从 `sys.executable` 反推 conda 环境根目录，把 `Libraryin` / `Scripts` 加入 `PATH` 并经 `os.add_dll_directory` 注册——必须在任何 numpy 加载之前完成，否则 BLAS DLL 延迟加载失败会以 Windows 致命异常崩溃（`try/except` 无法捕获）。
 
 ## 4. 模块级导入
 
@@ -170,11 +173,11 @@ biz.set_output_interactor(output)
 
 ```python
 biz.register_handler("viewport", lambda sig: log_svc.info("viewport_event", ...))
-biz.register_handler("file_open", lambda sig: log_svc.info("project_open", path=sig.get("path")))
+biz.register_handler("file_open", lambda sig: _on_file_open(sig, biz, log_svc))
 biz.register_handler("file_save", lambda sig: log_svc.info("project_save", path=sig.get("path")))
 ```
 
-演示用途：视口 / 文件事件记入日志。
+`file_open` 处理器（`_on_file_open`）按 `file_type` 分发：`stl` 经服务调度器下发 `stl_import` 任务（导入功能的业务层入口，见功能一第 6 步）；其它类型仅记日志。
 
 ### 5.7 返回上下文
 
@@ -197,11 +200,16 @@ def main() -> int:
 
         app = QApplication(sys.argv)
         app.setApplicationName("ORTPSS")
+        if not _blas_ready():   # BLAS 子进程自检（不可用则 RuntimeError -> 诊断路径）
+            raise RuntimeError("numpy 线性代数库（BLAS/LAPACK）不可用。…")
         ctx = build_app_context()
-        window = MainWindow(log_service=..., business=..., ...)
+        resource_panel = ctx.svc.resource.create_panel()  # 资源管理器自包含创建
+        window = MainWindow(log_service=..., business=..., resource_panel=resource_panel)
         window.show()
+        resource_panel.start()  # 启动监控轮询
         code = app.exec()
         ctx.svc.stop()
+        ctx.throttle.stop()
         return code
     except Exception as e:
         ...
@@ -218,13 +226,15 @@ sequenceDiagram
     participant SVC as ServiceManager
 
     Main->>Qt: 创建 QApplication
+    Main->>Main: _blas_ready() BLAS 自检（子进程试探）
     Main->>Ctx: 装配四层 + 日志
     Ctx-->>Main: ctx
-    Main->>W: 构造主窗口（注入各组件）
-    Main->>W: show()
+    Main->>Ctx: svc.resource.create_panel()（面板自包含创建）
+    Main->>W: 构造主窗口（注入各组件 + resource_panel）
+    Main->>W: show() + resource_panel.start()
     W-->>Main: app.exec() 事件循环
-    Note over W: 用户操作（按钮/文件/视口）
-    Main->>SVC: 退出后 svc.stop() 优雅停止
+    Note over W: 用户操作（菜单/视口）+ 面板周期轮询
+    Main->>SVC: 退出后 svc.stop() / throttle.stop() 优雅停止
 ```
 
 要点：
@@ -272,4 +282,5 @@ python src/main.py
 ## 10. 常见问题
 
 - **启动即退出、无任何输出**：查看仓库根目录 `crash.log`（若已生成），或检查是否为无显示器环境（实时视口需要 OpenGL 显示环境）。
+- **弹窗提示 BLAS/LAPACK 不可用**：numpy 的线性代数库损坏或缺失（常见于绕过 conda 直接拷贝运行）。执行 `conda activate robot_sim` 确认环境完整；正常情况下 `main.py` 导入时的 DLL 路径自愈已覆盖未激活场景。
 - **想复用四层做无 GUI 冒烟**：直接调用 `build_app_context()` 即可得到完整装配的上下文，无需启动 GUI。

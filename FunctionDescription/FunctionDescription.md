@@ -16,7 +16,7 @@
 
 | 文件夹 | 功能 | 状态 |
 | --- | --- | --- |
-| [`01_STL_Import/`](01_STL_Import/01_STL_Import.md) | STL 文件导入（菜单 → 对话框 → 交互层 → 节流 → 业务层 → 3D 视口渲染） | ✅ 已写 |
+| [`01_STL_Import/`](01_STL_Import/01_STL_Import.md) | STL 文件导入（菜单 → 对话框 → 交互层 → 节流 → 业务层 → 任务化分配 → 解析 + PCA → 3D 视口渲染） | ✅ 已写 |
 | [`02_ResourceManager/`](02_ResourceManager/02_ResourceManager.md) | 资源管理器（自包含动态内存监控：门面 + 监控器 + 监控面板同文件夹，只向下读取、不与上层交流） | ✅ 已写 |
 | （待建） | 文件保存（file_save） | ⏳ 待写 |
 | （待建） | 视口鼠标交互（viewport） | ⏳ 待写 |

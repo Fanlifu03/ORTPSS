@@ -95,7 +95,7 @@ Core_Compute --> Svc_StlImport : 10. 委托解析
 ' --- 11-14 ortpss-svc 线程池 ---
 Svc_StlImport --> Compute_OneShot : 11. run_oneshot
 Compute_OneShot --> Core_Thread : 12. 提交导入作业
-Core_Thread --> Compute_DynBlock : 13. trimesh 解析结果直写（经许可）
+Core_Thread --> Compute_DynBlock : 13. 直写 source / pca / mesh（经许可）
 Svc_StlImport --> Svc_Display : 14. display_async\n（提交读取任务，不阻塞作业）
 Svc_Display --> Svc_Read : 取数（独立读取任务）
 Svc_Read --> Core_Thread : 异步读取（经许可）

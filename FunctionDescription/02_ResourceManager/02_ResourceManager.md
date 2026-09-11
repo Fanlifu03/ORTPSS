@@ -7,7 +7,7 @@
 
 资源管理器是服务层内存访问模块的子组件（`src/service/memory_access/resource_manager/` 文件夹），一个**自包含的动态内存监控功能**：
 
-- **只有一条监控链路**：GUI 资源监控面板周期轮询快照，展示全部动态内存块（名称 / 版本 / 状态 / 标签值预览）；
+- **只有一条监控链路**：GUI 资源监控面板周期轮询快照，展示全部动态内存块（文件名 / 状态 / PCA 全参数）；
 - **UI 在包内**：监控面板与门面、监控器同处 `resource_manager/` 文件夹（`create_panel` 惰性创建并绑定快照）；
 - **不与上层交流**：不接收业务层信号、不回传成果调度器，只向下读取核心层；装配层（main.py）仅负责把面板嵌入主窗口并启动轮询。
 
@@ -238,7 +238,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
 | 标签路径 | `_iter_block_paths` | 点分路径 `str`（如 `"mesh"`，限深 4 层） |
 | 标签值 | `Monitor.monitor` | 任意对象（如 `trimesh.Trimesh`） |
 | 面板快照 | `snapshot()` → 面板 | `list[dict]`：`{"block", "version", "closed", "items": [(path, value)]}` |
-| 表格行 | `面板._populate` | 每块一行：文件名（块内 `source` 标签，缺省块名）+ 状态（活动 / 已关闭） |
+| 表格行 | `面板._populate` | 每块一行：文件名（块内 `source` 标签，缺省块名）+ 状态（活动 / 已关闭）+ PCA 全参数（多行：主轴 / 方差 / 质心） |
 
 ## 5. 线程与时序
 

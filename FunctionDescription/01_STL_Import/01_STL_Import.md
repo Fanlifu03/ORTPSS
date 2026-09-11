@@ -599,5 +599,5 @@ def render(self) -> None:
 4. **`file_open` 已注册 handler，但处理器内主动转交服务层**：`ModuleInteraction.dispatch` 命中注册处理器后本可直接返回；STL 分支**显式**调用 `ServiceScheduler.send_signal("stl_import", ...)` 进入服务层（需要服务层执行解析 + 写核心层内存），与 `dispatch` 的 `forward` 分支（未注册 kind 的通用通路）是两条不同的「进服务层」途径。
 5. **服务层的两道闸门**：`ServiceManager.start()` 时先 `MemoryManager.receive_schedule`（调度授权）再 `ThreadProcessor.request_permit`（内存读写许可）；`receive_signal` 前校验 `allow_send`，读写内存前校验 `has_permit`。两者缺一，任务会被拒绝或抛 `PermissionError`。
 6. **重复导入覆盖语义**：每次导入先任务化分配 `stl_models`（同名新建、旧块被替换），mesh 写入 `mesh` 标签、版本号自增——**最新导入覆盖旧模型**。
-7. **块分配任务化，由服务管理器直接下发**：`ServiceManager._handle_stl_import` 经 `ExternalDynamicMemoryManager.receive_task` 登记任务并同步建块（与工具栏 `allocate` 信号同通道，分配状态可查）；资源管理器不参与分配。
+7. **块分配任务化，由服务管理器直接下发**：`ServiceManager._handle_stl_import` 经 `ExternalDynamicMemoryManager.receive_task` 登记任务并同步建块（与 `allocate` 分配信号同通道，分配状态可查）；资源管理器不参与分配。
 8. **直写 + 异步取数，均不阻塞作业**：`_import_job` 已在线程处理器 worker 上，写入前校验许可（`has_permit`）后直接 `block.set` 落地（不回投线程池）；显示取数经 `display_async` **提交独立读取任务**（读取模块 → 线程处理器，读回后回调回传）——既避免线程池内工人等待工人（旧路径经写入 / 读取模块各回投一次并阻塞等待），又保证显示值是**真正从动态内存读出**的（经许可校验的完整读取链路）。
