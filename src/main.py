@@ -193,8 +193,9 @@ def _blas_ready() -> bool:
             [sys.executable, "-c", code],
             capture_output=True,
             timeout=30,
+            check=False,  # 探测：以 returncode 判定，非零属预期
         )
-    except Exception:  # noqa: BLE001 — 子进程创建失败等
+    except Exception:  # 子进程创建失败等，按不可用处理
         return False
     return result.returncode == 0
 
