@@ -61,7 +61,7 @@ def _setup_dll_search_paths() -> None:
         if hasattr(os, "add_dll_directory"):
             try:
                 os.add_dll_directory(directory)
-            except OSError:  # noqa: BLE001 — 目录无效等
+            except OSError:  # 目录无效等，跳过即可
                 pass
 
 
@@ -195,7 +195,7 @@ def _blas_ready() -> bool:
             timeout=30,
             check=False,  # 探测：以 returncode 判定，非零属预期
         )
-    except Exception:  # 子进程创建失败等，按不可用处理
+    except (OSError, subprocess.SubprocessError):  # 创建失败 / 超时等，按不可用处理
         return False
     return result.returncode == 0
 

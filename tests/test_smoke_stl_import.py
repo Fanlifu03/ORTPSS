@@ -17,14 +17,13 @@ _SRC = os.path.join(_REPO_ROOT, "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
-from main import build_app_context  # noqa: E402
+from main import build_app_context
 
 STL = os.path.join(_REPO_ROOT, "model", "mm.stl")
 
 
 def main() -> int:
     ctx = build_app_context()
-    log_svc = ctx.log_svc
 
     # 模拟业务层 file_open 处理器：经服务调度器下发 STL 任务
     task_id = f"open_{STL}"
