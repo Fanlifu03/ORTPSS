@@ -41,6 +41,8 @@ ORTPSS/
 │   │   ├── output/               # 输出交互器 / 显示 / 文件
 │   │   └── gui/                  # GUI（主窗口 .ui / 3D 视口；资源监控面板由服务层资源管理器自包含创建）
 │   └── logging_service/          # 层外日志服务（横切）
+├── tests/
+│   └── test_smoke_stl_import.py  # 冒烟测试（STL 导入链路；可直接运行，亦兼容 pytest）
 └── conda/
     └── robot_sim_env.yml         # 机器人仿真 Conda 环境定义
 ```

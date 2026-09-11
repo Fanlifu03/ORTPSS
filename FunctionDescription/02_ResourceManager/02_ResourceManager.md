@@ -176,7 +176,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
         return rows
 ```
 
-数据：**两级取数**——块元数据（名称 / 版本 / 状态 / 标签树）直读核心层动态内存管理器（RLock 保护，同 `_smoke_stl_import.py` 惯例）；标签值走监控链路。快照返回 `list[dict]`（`block / version / closed / items`），是门面与面板的数据契约。
+数据：**两级取数**——块元数据（名称 / 版本 / 状态 / 标签树）直读核心层动态内存管理器（RLock 保护，同 `tests/test_smoke_stl_import.py` 惯例）；标签值走监控链路。快照返回 `list[dict]`（`block / version / closed / items`），是门面与面板的数据契约。
 
 ### 第 4 步：监控器静默读取（Monitor.monitor → MemoryReadModule.read_async）
 

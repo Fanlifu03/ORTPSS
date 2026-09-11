@@ -2,7 +2,8 @@
 
 运行（需先激活 conda 环境，PCA 计算依赖 BLAS/LAPACK DLL）：
     conda activate robot_sim
-    python _smoke_stl_import.py
+    python tests/test_smoke_stl_import.py     # 直接运行
+    python -m pytest tests/ -s                # 或经 pytest 收集
 """
 
 from __future__ import annotations
@@ -11,13 +12,14 @@ import os
 import sys
 import time
 
-_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "src")
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_SRC = os.path.join(_REPO_ROOT, "src")
 if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 from main import build_app_context  # noqa: E402
 
-STL = r"E:\ORTPSS\model\mm.stl"
+STL = os.path.join(_REPO_ROOT, "model", "mm.stl")
 
 
 def main() -> int:
@@ -58,6 +60,11 @@ def main() -> int:
     ctx.svc.stop()
     print("OK: STL 已通过 服务层 -> 核心层动态内存 完成导入")
     return 0
+
+
+def test_smoke_stl_import() -> None:
+    """pytest 入口：复用 main() 的完整链路验证（断言通过即导入链路无回归）。"""
+    assert main() == 0
 
 
 if __name__ == "__main__":
