@@ -341,4 +341,5 @@ self._display_signal.connect(self._on_display_gui)
 4. **`Display.bind_plotter` 当前未使用**：装配的 sink 是 Qt 信号而非 `bind_plotter` 的直渲染回调；trimesh → PolyData 转换在 GUI 槽 `_on_display_gui` 内完成（视口组件保持通用）。
 5. **文件分发是"预留"**：`OutputInteractor` 具备 `auto_file` 自动写文件能力，当前装配 `auto_file=False`——显示功能只走显示分支（文件持久化属文件保存功能，另述）。
 6. **成果回传通路 vs 直通路径**：`OutputInteractor.output_to_display`（绕过成果调度器的直调）仍保留于代码，但当前装配未使用——成果一律经 `ResultScheduler` 回传（业务层可见成果流）。
-7. **同名 actor 替换**：`add_mesh(name="result")` 使重复导入时新模型自动顶替旧 actor，无需手动清除场景。
+7. **同名 actor 替换**：重复导入时新模型自动顶替旧 actor，无需手动清除场景；actor 名与模型身份（`mesh.metadata["source"]`，导入作业写入）由主窗口经 `add_mesh(source=...)` 传入视口组件。
+8. **视口-面板联动**：视口启用 mesh 拾取（首次 `add_mesh` 时启用一次，`left_clicking=True` 左键直接拾取），拾取到模型 → 主窗口回调 → 资源监控面板选中对应行（身份 = source 文件名）；反向面板选中 → 视口 `highlight_result` 橙色着色 + 包围盒线框高亮（详见功能二 §7）。

@@ -158,6 +158,7 @@ class StlImportModule:
         block = dyn_mgr.get_block(block_name)
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
+        mesh.metadata["source"] = os.path.basename(path)  # 模型身份（视口拾取 <-> 面板联动）
         block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
         block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
         block.set("mesh", mesh)

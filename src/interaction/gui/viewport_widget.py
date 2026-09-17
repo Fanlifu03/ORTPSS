@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
@@ -28,6 +29,12 @@ class ViewportWidget(QWidget):
         self._vi = viewport_interaction
         self._interactor: Any | None = None
         self._lock = threading.RLock()
+        self._result_actor: Any | None = None   # 当前成果模型 actor
+        self._current_source: str | None = None  # 当前模型身份（source 文件名）
+        self._orig_color: tuple | None = None    # 模型原色（高亮恢复用）
+        self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
+        self._picking_enabled = False            # mesh 拾取是否已启用
+        self._pick_callback: Callable[[str], None] | None = None  # 拾取回调（视口 -> 面板联动）
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -98,13 +105,102 @@ class ViewportWidget(QWidget):
     # 场景操作（代理到 QtInteractor）
     # ------------------------------------------------------------------
 
-    def add_mesh(self, mesh: Any, **kwargs: Any) -> Any | None:
-        """向场景添加网格。"""
+    def add_mesh(self, mesh: Any, source: str | None = None, **kwargs: Any) -> Any | None:
+        """向场景添加网格。
+
+        source：模型身份（source 文件名），用于视口拾取 <-> 面板选中联动。
+        """
         with self._lock:
             plotter = self._interactor
         if plotter is None:
             return None
-        return plotter.add_mesh(mesh, **kwargs)
+        actor = plotter.add_mesh(mesh, **kwargs)
+        try:
+            self._orig_color = tuple(actor.GetProperty().GetColor())
+        except Exception:  # noqa: BLE001 — actor 属性不可读（罕见）
+            self._orig_color = None
+        with self._lock:
+            self._result_actor = actor
+            self._current_source = source
+        self._enable_mesh_picking()
+        return actor
+
+    def _enable_mesh_picking(self) -> None:
+        """启用 mesh 拾取（首次添加网格时一次）；左键点击拾取模型。"""
+        with self._lock:
+            plotter, enabled = self._interactor, self._picking_enabled
+        if plotter is None or enabled:
+            return
+        try:
+            plotter.enable_mesh_picking(
+                callback=self._on_picked,
+                show=False,  # 不用 pyvista 自带高亮，联动高亮统一走 highlight_result（包围盒）
+                left_clicking=True,  # 左键直接拾取（默认 False，需改键）
+                show_message=False,  # 关闭 pyvista 默认英文提示
+            )
+            with self._lock:
+                self._picking_enabled = True
+        except Exception:  # noqa: BLE001 — pyvista 版本差异
+            pass
+
+    def _on_picked(self, picked_mesh: Any) -> None:
+        """视口拾取到模型：回调当前模型身份（面板选中对应行）。"""
+        with self._lock:
+            source, callback = self._current_source, self._pick_callback
+        if source is not None and callback is not None:
+            callback(source)
+
+    def set_pick_callback(self, callback: Callable[[str], None] | None) -> None:
+        """设置拾取回调（视口选中模型 -> 面板联动）。"""
+        with self._lock:
+            self._pick_callback = callback
+
+    def highlight_result(self, on: bool) -> None:
+        """高亮 / 取消高亮当前成果模型（面板选中 -> 视口联动）。
+
+        高亮方式：模型整体变橙色 + 显示包围盒线框；取消时恢复原色并移除包围盒。
+        """
+        with self._lock:
+            actor, orig = self._result_actor, self._orig_color
+            plotter = self._interactor
+        if actor is None:
+            return
+        try:
+            prop = actor.GetProperty()
+            if on:
+                prop.SetColor(1.0, 0.45, 0.0)
+                if plotter is not None:
+                    import pyvista as pv
+
+                    if self._bbox_actor is not None:
+                        try:
+                            plotter.remove_actor(self._bbox_actor)
+                        except Exception:  # noqa: BLE001 — 已移除
+                            pass
+                    box = pv.Box(actor.GetBounds())
+                    self._bbox_actor = plotter.add_mesh(
+                        box,
+                        style="wireframe",
+                        color=(1.0, 0.45, 0.0),
+                        line_width=2,
+                        name="result_bbox",
+                    )
+            else:
+                if orig is not None:
+                    prop.SetColor(*orig)
+                if plotter is not None and self._bbox_actor is not None:
+                    try:
+                        plotter.remove_actor(self._bbox_actor)
+                    except Exception:  # noqa: BLE001 — 已移除
+                        pass
+                    self._bbox_actor = None
+        except Exception:  # noqa: BLE001 — actor 已被移除等
+            pass
+
+    def current_source(self) -> str | None:
+        """当前渲染模型的身份（source 文件名；无渲染模型为 None）。"""
+        with self._lock:
+            return self._current_source
 
     def add_axes_at_origin(self, **kwargs: Any) -> Any | None:
         """在原点添加 XYZ 坐标轴。"""

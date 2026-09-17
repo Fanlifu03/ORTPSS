@@ -118,6 +118,10 @@ class MainWindow(QMainWindow):
                 self._sync_resource_action
             )
 
+        # 联动：视口拾取模型 -> 面板选中对应行；面板选中行 -> 视口高亮模型
+        self._viewport.set_pick_callback(self._on_model_picked)
+        self._resource_panel.set_select_callback(self._on_panel_model_selected)
+
         # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
 
@@ -139,6 +143,22 @@ class MainWindow(QMainWindow):
         """停靠可见性变化（如用户关闭停靠）同步按钮勾选态。"""
         if self._act_resource_monitor is not None:
             self._act_resource_monitor.setChecked(visible)
+
+    # ------------------------------------------------------------------
+    # 联动：视口拾取 <-> 面板选中（身份 = source 文件名）
+    # ------------------------------------------------------------------
+
+    def _on_model_picked(self, source: str) -> None:
+        """3D 视口拾取模型：面板选中对应行 + 视口高亮反馈。"""
+        if self._resource_panel.select_model_by_name(source):
+            self.statusBar().showMessage(f"已选中模型: {source}", 2000)
+        self._viewport.highlight_result(True)
+
+    def _on_panel_model_selected(self, filename: str | None) -> None:
+        """面板选中行变化：视口高亮对应模型（未选中 / 非当前模型则取消高亮）。"""
+        self._viewport.highlight_result(
+            filename is not None and filename == self._viewport.current_source()
+        )
 
     @property
     def resource_panel(self) -> ResourceMonitorPanel | None:
@@ -220,6 +240,7 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(f"成果: {content}", 3000)
                 return
             render_mesh = content
+            render_source = None
             if not isinstance(content, pv.DataSet):
                 # trimesh 网格 -> pyvista PolyData（面片需带顶点数前缀）
                 import trimesh
@@ -227,6 +248,7 @@ class MainWindow(QMainWindow):
                 if not isinstance(content, trimesh.Trimesh):
                     self.statusBar().showMessage(f"成果: {content}", 3000)
                     return
+                render_source = content.metadata.get("source")  # 模型身份（联动）
                 faces = np.hstack(
                     [
                         np.full((len(content.faces), 1), 3, dtype=np.int64),
@@ -235,7 +257,9 @@ class MainWindow(QMainWindow):
                 )
                 render_mesh = pv.PolyData(content.vertices, faces.ravel())
             # reset_camera=True：自动重置相机，确保模型进入视野
-            self._viewport.add_mesh(render_mesh, name="result", reset_camera=True)
+            self._viewport.add_mesh(
+                render_mesh, source=render_source, name="result", reset_camera=True
+            )
             self._viewport.render()
             self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)
             return
