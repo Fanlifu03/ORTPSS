@@ -9,7 +9,7 @@
 | `resource_manager.py` | 资源管理器（门面）：monitor / snapshot |
 | `monitor.py` | 监控器：经内存读取模块读取块内数据 |
 
-监控 UI 不在本包：资源监控面板位于交互层 `interaction/gui/`（主窗口按钮切换显示）。
+监控 UI 不在本包：资源监控面板位于交互层 `interaction/gui/`（主窗口视图菜单勾选显示）。
 
 ## 2. 定位
 
@@ -31,7 +31,7 @@
 ## 4. 协作关系
 
 ```
-面板（交互层，按钮切换显示）──QTimer 周期──▶ 输入交互器 ──resource_monitor 信号──▶ 业务层 ──▶ 服务管理器
+面板（交互层，视图菜单勾选显示）──QTimer 周期──▶ 输入交互器 ──resource_monitor 信号──▶ 业务层 ──▶ 服务管理器
 服务管理器 ──snapshot()──▶ 门面 ──块元数据直读──▶ 核心层动态内存管理器（block_names / get_block / keys）
 门面 snapshot ──monitor(静默)──▶ 监控器 ──read──▶ 内存读取模块 ──▶ 线程处理器（许可校验）──▶ 动态内存块
 门面快照 ──显示模块 dispatch_result──▶ 成果调度器 ──▶ 输出交互器 ──▶ 显示 ──Qt 信号──▶ 主窗口 ──转发──▶ 面板

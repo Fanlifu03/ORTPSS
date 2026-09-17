@@ -7,7 +7,7 @@
 
 资源管理器是服务层内存访问模块的子组件（`src/service/memory_access/resource_manager/` 文件夹），提供**动态内存监控**：
 
-- **监控 UI 在交互层**：资源监控面板位于 `src/interaction/gui/`，主窗口工具栏按钮切换显示（默认隐藏）；
+- **监控 UI 在交互层**：资源监控面板位于 `src/interaction/gui/`，主窗口视图菜单「资源监控」勾选显示（默认隐藏）；
 - **快照请求走分层链路**：面板周期发起请求 → 交互层输入交互器（节流）→ 业务层（resource_monitor 信号转发）→ 服务层资源管理器 `snapshot()`；
 - **快照沿成果通路回传**：显示模块 `dispatch_result` → 成果调度器 → 输出交互器 → 显示（Qt 信号跨线程）→ 主窗口转发面板渲染。
 
@@ -17,7 +17,7 @@
 **数据流一句话**（线程归属见 §5）：
 
 ```text
-ResourceMonitorPanel（交互层，QTimer 周期，按钮切换显示）
+ResourceMonitorPanel（交互层，QTimer 周期，视图菜单勾选显示）
   → InputInteractor.handle_resource_monitor（交互层，resource_monitor 信号）
   → ThrottleCoalescer（节流合并）→ SignalAcquisition → ModuleInteraction.dispatch
   → 未注册 kind 转发 → ServiceScheduler.send_signal
@@ -69,7 +69,7 @@ self._resource = ResourceManager(
 
 ```python
 # src/interaction/gui/main_window.py __init__（节选）
-# 7. 资源监控面板（交互层组件，主窗口按钮切换显示；默认隐藏）
+# 7. 资源监控面板（交互层组件，主窗口视图菜单勾选显示；默认隐藏）
 self._resource_panel = ResourceMonitorPanel()
 self._resource_panel.set_request_callback(self._request_resource_snapshot)
 self._resource_dock = QDockWidget("资源监控（动态内存）", self)
@@ -89,7 +89,7 @@ if self._act_resource_monitor is not None:
 - `ResourceManager._monitor` → `MemoryReadModule`；`ResourceManager._dyn_mgr` → 核心层动态内存管理器
 - 显示模块 `dispatch_result` → `ResultScheduler.on_result` → 输出交互器 → `Display.show` → Qt 信号 → 主窗口转发面板
 
-### 第 1 步：按钮切换显示（MainWindow，GUI 线程）
+### 第 1 步：视图菜单勾选显示（MainWindow，GUI 线程）
 
 ```python
 # src/interaction/gui/main_window.py
@@ -103,7 +103,7 @@ if self._act_resource_monitor is not None:
             self._act_resource_monitor.setChecked(visible)
 ```
 
-机制说明：面板默认隐藏；按下工具栏「资源监控」按钮（可勾选）后停靠显示，面板 `showEvent` 启动周期请求定时器；取消勾选 / 用户关闭停靠则隐藏并暂停请求。
+机制说明：面板默认隐藏；勾选视图菜单「资源监控」（可勾选项）后停靠显示，面板 `showEvent` 启动周期请求定时器；取消勾选 / 用户关闭停靠则隐藏并暂停请求。
 
 ### 第 2 步：周期发起请求（面板 → 输入交互器）
 
@@ -275,5 +275,5 @@ if self._act_resource_monitor is not None:
 3. **两级取数**：块元数据直读核心层（RLock 保护）；标签值经监控器 → 读取模块 → 线程处理器（许可校验、静默模式）。
 4. **快照沿成果通路回传**：`dispatch_result` 复用成果调度链路（业务层可见快照流）；主窗口按内容形状识别快照（`list[dict]` 含 `block` 键）转发面板，与 mesh 渲染互不干扰。
 5. **分配 / 释放不在职责内**：分配走服务管理器 → 外部动态内存管理器任务通道（功能一第 7 步）；释放由核心层 `deallocate` 提供，无服务层信号入口。
-6. **按钮切换显示**：面板默认隐藏，视图菜单「资源监控」可勾选项切换；停靠关闭（visibilityChanged）自动同步按钮勾选态；不可见时定时器暂停，不发请求。
+6. **视图菜单勾选显示**：面板默认隐藏，视图菜单「资源监控」可勾选项切换；停靠关闭（visibilityChanged）自动同步按钮勾选态；不可见时定时器暂停，不发请求。
 7. **视口-面板联动**：导入作业为 mesh 写入 `metadata["source"]`（源文件名，随显示链路传递）；3D 视口启用 mesh 拾取（`enable_mesh_picking(left_clicking=True)`，左键直接点击拾取；`show=False` 关闭 pyvista 自带线框高亮），拾取到模型 → 主窗口回调 → 面板 `select_model_by_name` 选中对应行；反向：面板选中行变化 → 主窗口回调 → 视口 `highlight_result`（模型整体变橙色 + 包围盒线框，取消恢复原色并移除包围盒）高亮当前模型（身份比对：选中文件名 == 视口当前 source）。快照刷新重建表格时按文件名保持选中，联动状态不被刷掉。

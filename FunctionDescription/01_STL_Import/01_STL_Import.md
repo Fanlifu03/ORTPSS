@@ -374,6 +374,7 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     block = dyn_mgr.get_block(block_name)
     if block is None:
         raise KeyError(f"dynamic memory block not found: {block_name!r}")
+    mesh.metadata["source"] = os.path.basename(path)  # 模型身份（视口拾取 <-> 面板联动）
     block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
     block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
     block.set("mesh", mesh)
@@ -406,7 +407,7 @@ def _compute_pca(mesh: Any) -> dict | None:
         return None
 ```
 
-数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set` 写入核心层 `stl_models` 块——`source`（源文件名，供资源监控面板显示）与 `mesh`（网格），**每次写入版本号自增**——不回投线程池（避免线程池内工人等待工人）。
+数据：`str` 路径 → `trimesh.Trimesh` 网格（顶点 + 面片）——**链路中数据形态在这里第一次变化**；随后**处理结果直接落地**：作业本身已在线程处理器 worker 上，写入前校验许可（`has_permit`）后 `block.set` 写入核心层 `stl_models` 块——`source`（源文件名，供资源监控面板显示）、`pca`（主轴 / 方差 / 质心）与 `mesh`（网格，携带 `metadata["source"]` 模型身份供视口-面板联动），**每次写入版本号自增**——不回投线程池（避免线程池内工人等待工人）。
 
 ### 第 9 步：显示取数回传（DisplayModule.display_async → 内存读取模块 → ResultScheduler → OutputInteractor → Display）
 

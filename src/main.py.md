@@ -204,7 +204,7 @@ def main() -> int:
             raise RuntimeError("numpy 线性代数库（BLAS/LAPACK）不可用。…")
         ctx = build_app_context()
         window = MainWindow(log_service=..., business=..., ...)
-        # 资源监控面板由窗口内部构造（交互层组件），工具栏按钮切换显示
+        # 资源监控面板由窗口内部构造（交互层组件），视图菜单勾选显示
         window.show()
         code = app.exec()
         ctx.svc.stop()
@@ -228,7 +228,7 @@ sequenceDiagram
     Main->>Main: _blas_ready() BLAS 自检（子进程试探）
     Main->>Ctx: 装配四层 + 日志
     Ctx-->>Main: ctx
-    Main->>W: 构造主窗口（注入各组件；面板由窗口内部构造，按钮切换显示）
+    Main->>W: 构造主窗口（注入各组件；面板由窗口内部构造，视图菜单勾选显示）
     W-->>Main: app.exec() 事件循环
     Note over W: 用户操作（菜单/视口）+ 面板周期轮询
     Main->>SVC: 退出后 svc.stop() / throttle.stop() 优雅停止
@@ -272,7 +272,7 @@ python src/main.py
 | ---- | ---- |
 | `interaction/gui/main_window.py` | `main()` 创建的主窗口，接收 `ctx` 中各组件 |
 | `interaction/gui/viewport_widget.py` | 3D 视口（实时渲染），由 `MainWindow` 注入到 `.ui` 容器 |
-| `service/memory_access/resource_manager/` | 资源管理器（门面 + 监控器）：`resource_monitor` 信号触发生成快照；监控面板在交互层 `interaction/gui/`（主窗口按钮切换显示），快照沿成果通路回传 |
+| `service/memory_access/resource_manager/` | 资源管理器（门面 + 监控器）：`resource_monitor` 信号触发生成快照；监控面板在交互层 `interaction/gui/`（主窗口视图菜单勾选显示），快照沿成果通路回传 |
 | `logging_service.py` | 层外日志服务，注入四层 |
 | 四层架构文档 | `core/core_architecture.md` / `service/service_architecture.md` / `business/business_architecture.md` / `interaction/interaction_architecture.md` |
 

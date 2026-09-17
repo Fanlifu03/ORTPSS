@@ -7,7 +7,7 @@
 - 快照数据沿成果通路**推送**回来（显示模块 -> 成果调度器 -> 输出交互器 ->
   Qt 信号 -> MainWindow 转发 update_snapshot），表格展示三列：
   文件名 / 状态 / PCA 全参数（主轴方向 / 各轴方差 / 质心）
-- 由 MainWindow 以停靠窗口（QDockWidget）承载，主窗口按钮切换显示
+- 由 MainWindow 以停靠窗口（QDockWidget）承载，主窗口视图菜单勾选显示
   （默认隐藏，按下按钮后显示；不可见时暂停请求）
 """
 

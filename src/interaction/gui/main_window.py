@@ -103,7 +103,7 @@ class MainWindow(QMainWindow):
         # 6. 连接动作信号
         self._connect_actions()
 
-        # 7. 资源监控面板（交互层组件，主窗口按钮切换显示；默认隐藏）
+        # 7. 资源监控面板（交互层组件，主窗口视图菜单勾选显示；默认隐藏）
         self._resource_panel = ResourceMonitorPanel()
         self._resource_panel.set_request_callback(self._request_resource_snapshot)
         self._resource_dock = QDockWidget("资源监控（动态内存）", self)
@@ -126,7 +126,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("就绪")
 
     # ------------------------------------------------------------------
-    # 资源监控面板（按钮切换显示；快照经成果通路回传后转发）
+    # 资源监控面板（视图菜单勾选显示；快照经成果通路回传后转发）
     # ------------------------------------------------------------------
 
     def _request_resource_snapshot(self) -> bool:

@@ -8,7 +8,7 @@
           / OutputInteractor / Display / FileWriter
 - 层外：LoggingService（一份日志看全局，注入四层）
 - GUI：MainWindow（菜单 / 工具栏 / 3D 视口 / 状态栏 / 资源监控面板停靠）
-  资源监控面板位于交互层，按钮切换显示；快照请求经交互层 -> 业务层
+  资源监控面板位于交互层，视图菜单勾选显示；快照请求经交互层 -> 业务层
   （resource_monitor 信号）-> 服务层资源管理器，沿成果通路回传面板
 
 启动自愈：未经 conda activate 启动（如 VSCode 直接 Run）时自动把环境的

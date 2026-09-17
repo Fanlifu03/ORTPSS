@@ -26,7 +26,7 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
         component "显示\nDisplay" as pres_disp
     }
     package "GUI (PySide6)" as pres_gui #FCE4D6 {
-        component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期，按钮切换显示)" as GUI_Panel
+        component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期，视图菜单勾选显示)" as GUI_Panel
         component "主窗口\nMainWindow\n(_display_signal / 转发)" as GUI_Window
     }
 }
@@ -102,7 +102,7 @@ legend bottom
   快照生成：服务层（元数据直读核心层，RLock 保护）+
   ortpss-svc 读取任务（许可校验）。
   回传：显示模块 dispatch_result 沿成果通路 -> Qt 信号回 GUI 渲染。
-  按钮切换显示（默认隐藏）；分配 / 释放不经本功能。
+  视图菜单勾选显示（默认隐藏）；分配 / 释放不经本功能。
 endlegend
 
 @enduml

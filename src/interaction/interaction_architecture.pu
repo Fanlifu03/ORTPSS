@@ -35,7 +35,7 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
         component "主窗口\nMainWindow\n(.ui / QUiLoader)" as GUI_Window
         component "文件导入对话框\nFileImportDialog" as GUI_Dialog
         component "3D 视口\nViewportWidget" as GUI_Viewport
-        component "资源监控面板\nResourceMonitorPanel\n(按钮切换显示)" as GUI_Panel
+        component "资源监控面板\nResourceMonitorPanel\n(视图菜单勾选显示)" as GUI_Panel
     }
 }
 

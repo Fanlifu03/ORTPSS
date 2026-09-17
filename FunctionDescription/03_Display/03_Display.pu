@@ -81,6 +81,10 @@ App_Output --> pres_disp : D8. 显示信号（show）
 pres_disp --> GUI_Window : D9. Qt 信号（跨线程安全）
 GUI_Window --> GUI_Viewport : D10. trimesh 转 PolyData\n+ add_mesh + render
 
+' ===================== 视口-面板联动（虚线，左键拾取模型） =====================
+GUI_Viewport ..> GUI_Window : 视口拾取（mesh picking，左键）
+GUI_Window ..> GUI_Panel : 联动选中对应行（反向选中 -> 视口高亮包围盒）
+
 ' ===================== 辅助关系（虚线） =====================
 DynMem_Manager ..> Core_Thread : 许可（读取前置校验）
 Core_Compute ..> Svc_Display : display 信号（同步取数，辅助路径）

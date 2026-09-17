@@ -39,7 +39,7 @@ ORTPSS/
 │   │   ├── interaction_architecture.pu / .md
 │   │   ├── input/                # 按钮 / 文件 / 视口交互 / 输入交互器 / 高频节流器
 │   │   ├── output/               # 输出交互器 / 显示 / 文件
-│   │   └── gui/                  # GUI（主窗口 .ui / 3D 视口 / 资源监控面板，按钮切换显示）
+│   │   └── gui/                  # GUI（主窗口 .ui / 3D 视口 / 资源监控面板，视图菜单勾选显示）
 │   └── logging_service/          # 层外日志服务（横切）
 ├── tests/
 │   └── test_smoke_stl_import.py  # 冒烟测试（STL 导入链路；可直接运行，亦兼容 pytest）
