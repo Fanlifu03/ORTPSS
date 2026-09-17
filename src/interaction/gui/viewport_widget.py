@@ -31,7 +31,6 @@ class ViewportWidget(QWidget):
         self._lock = threading.RLock()
         self._result_actor: Any | None = None   # 当前成果模型 actor
         self._current_source: str | None = None  # 当前模型身份（source 文件名）
-        self._orig_color: tuple | None = None    # 模型原色（高亮恢复用）
         self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
         self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str], None] | None = None  # 拾取回调（视口 -> 面板联动）
@@ -115,10 +114,6 @@ class ViewportWidget(QWidget):
         if plotter is None:
             return None
         actor = plotter.add_mesh(mesh, **kwargs)
-        try:
-            self._orig_color = tuple(actor.GetProperty().GetColor())
-        except Exception:  # noqa: BLE001 — actor 属性不可读（罕见）
-            self._orig_color = None
         with self._lock:
             self._result_actor = actor
             self._current_source = source
@@ -158,37 +153,32 @@ class ViewportWidget(QWidget):
     def highlight_result(self, on: bool) -> None:
         """高亮 / 取消高亮当前成果模型（面板选中 -> 视口联动）。
 
-        高亮方式：模型整体变橙色 + 显示包围盒线框；取消时恢复原色并移除包围盒。
+        高亮方式：显示模型包围盒线框（模型本身不变色）；取消时移除包围盒。
         """
         with self._lock:
-            actor, orig = self._result_actor, self._orig_color
+            actor = self._result_actor
             plotter = self._interactor
-        if actor is None:
+        if actor is None or plotter is None:
             return
         try:
-            prop = actor.GetProperty()
             if on:
-                prop.SetColor(1.0, 0.45, 0.0)
-                if plotter is not None:
-                    import pyvista as pv
+                if self._bbox_actor is not None:
+                    try:
+                        plotter.remove_actor(self._bbox_actor)
+                    except Exception:  # noqa: BLE001 — 已移除
+                        pass
+                import pyvista as pv
 
-                    if self._bbox_actor is not None:
-                        try:
-                            plotter.remove_actor(self._bbox_actor)
-                        except Exception:  # noqa: BLE001 — 已移除
-                            pass
-                    box = pv.Box(actor.GetBounds())
-                    self._bbox_actor = plotter.add_mesh(
-                        box,
-                        style="wireframe",
-                        color=(1.0, 0.45, 0.0),
-                        line_width=2,
-                        name="result_bbox",
-                    )
+                box = pv.Box(actor.GetBounds())
+                self._bbox_actor = plotter.add_mesh(
+                    box,
+                    style="wireframe",
+                    color=(1.0, 0.45, 0.0),
+                    line_width=2,
+                    name="result_bbox",
+                )
             else:
-                if orig is not None:
-                    prop.SetColor(*orig)
-                if plotter is not None and self._bbox_actor is not None:
+                if self._bbox_actor is not None:
                     try:
                         plotter.remove_actor(self._bbox_actor)
                     except Exception:  # noqa: BLE001 — 已移除
