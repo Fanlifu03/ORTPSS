@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -113,6 +114,19 @@ class InputInteractor:
     def handle_mouse_move(self, x: float, y: float, **payload: Any) -> bool:
         """视口鼠标移动（高频事件别名）。"""
         return self.handle_viewport(x, y, **payload)
+
+    def handle_resource_monitor(self, **payload: Any) -> bool:
+        """资源监控快照请求（高频，经节流器合并）。
+
+        面板周期发起；业务层转发服务调度器，服务层资源管理器生成快照，
+        沿成果通路（显示模块 -> 成果调度器 -> 输出交互器）推送回 GUI。
+        """
+        signal = {
+            "task_id": f"resmon_{time.monotonic_ns()}",
+            "kind": "resource_monitor",
+            **payload,
+        }
+        return self.emit_high_frequency(signal)
 
     # ------------------------------------------------------------------
     # 通用发射

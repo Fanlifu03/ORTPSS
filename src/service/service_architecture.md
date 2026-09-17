@@ -36,8 +36,8 @@
 │   ├── 内存写入模块 (MemoryWriteModule)
 │   ├── 资源管理器 (ResourceManager)（resource_manager/ 文件夹）
 │   │   ├── 门面 (ResourceManager)
-│   │   ├── 监控器 (Monitor)
-│   │   └── 资源监控面板 (ResourceMonitorPanel)（自包含 UI）
+│   │   └── 监控器 (Monitor)
+│   │   （监控 UI 在交互层 gui/，主窗口按钮切换显示）
 │   └── 显示模块 (DisplayModule)
 ├── 执行模块 (ExecutionModule)
 │   ├── 计算模块 (ComputationModule)
@@ -60,7 +60,7 @@
 | --- | --- |
 | 内存读取模块 | 经线程处理器异步读取内存数据 |
 | 内存写入模块 | 经线程处理器异步写入内存数据；块分配 / 释放均不经本模块（分配由服务管理器经外部动态内存管理器任务化下发，释放由核心层 deallocate 提供） |
-| 资源管理器 | 自包含监控功能（门面 + 监控器 + 监控面板，`resource_manager/` 文件夹）：只向下读取，不与上层交流（不接收业务层信号、不回传成果调度器） |
+| 资源管理器 | 动态内存监控（门面 + 监控器，`resource_manager/` 文件夹）：`resource_monitor` 信号触发生成快照，沿成果通路回传；监控 UI 在交互层（按钮切换显示） |
 | 显示模块 | 从内存读取模块获取数据，向成果调度器返回数据 |
 
 ### 3.3 执行模块 (ExecutionModule)
@@ -145,11 +145,10 @@ src/service/
 │   ├── __init__.py
 │   ├── memory_read_module.py      # 内存读取模块
 │   ├── memory_write_module.py     # 内存写入模块
-│   ├── resource_manager/          # 资源管理器（自包含监控：门面 + 监控器 + 监控面板）
+│   ├── resource_manager/          # 资源管理器（动态内存监控：门面 + 监控器）
 │   │   ├── __init__.py
-│   │   ├── resource_manager.py    # 资源管理器（门面：monitor / snapshot / create_panel）
-│   │   ├── monitor.py             # 监控器（监控读取，静默模式支持）
-│   │   ├── resource_monitor_panel.py / .ui  # 资源监控面板（自包含 UI，惰性加载）
+│   │   ├── resource_manager.py    # 资源管理器（门面：monitor / snapshot）
+│   │   └── monitor.py             # 监控器（监控读取，静默模式支持；监控 UI 在交互层 gui/）
 │   │   └── resource_manager_design.md / .pu  # 设计文档
 │   └── display_module.py          # 显示模块
 └── execution/                     # 执行模块
@@ -164,4 +163,4 @@ src/service/
     └── network_hardware_comm.py   # 网络 / 硬件通信模块
 ```
 
-> 说明：代码结构遵循核心区惯例（模块直接位于层目录下）。**一次性计算** 与 **STL 导入模块** 独立位于执行模块下的 `one_shot_compute/` 文件夹（对应架构「计算模块 → 一次性计算」）。服务管理器通过 `receive_signal(task_id, kind, ...)` 接收业务层信号并分发到对应模块，信号类型包括 `compute` / `stl_import` / `simulation_start` / `simulation_stop` / `simulation_step` / `comm_send` / `allocate` / `read` / `write` / `display`。其中 `stl_import` 由服务管理器先经**外部动态内存管理器**任务化下发块分配（`receive_task`：登记任务 + 同步建块），再交 **STL 导入模块**（`one_shot_compute/`）执行：在一次性计算中用 **trimesh** 解析 STL → 处理结果经线程处理器**直写**动态内存块（写入前校验许可）→ 经显示模块异步从内存读回（`display_async`）回传成果调度器显示。**资源管理器**（`resource_manager/` 文件夹）为**自包含监控功能**（门面 + 监控器 + 监控面板）：只向下读取（块元数据直读核心层，标签值经监控器 → 读取模块 → 线程处理器），不与上层交流；块分配不经资源管理器，块释放无服务层信号入口（核心层 `deallocate` 提供）。
+> 说明：代码结构遵循核心区惯例（模块直接位于层目录下）。**一次性计算** 与 **STL 导入模块** 独立位于执行模块下的 `one_shot_compute/` 文件夹（对应架构「计算模块 → 一次性计算」）。服务管理器通过 `receive_signal(task_id, kind, ...)` 接收业务层信号并分发到对应模块，信号类型包括 `compute` / `stl_import` / `simulation_start` / `simulation_stop` / `simulation_step` / `comm_send` / `allocate` / `read` / `write` / `display` / `resource_monitor`。其中 `stl_import` 由服务管理器先经**外部动态内存管理器**任务化下发块分配（`receive_task`：登记任务 + 同步建块），再交 **STL 导入模块**（`one_shot_compute/`）执行：在一次性计算中用 **trimesh** 解析 STL → 处理结果经线程处理器**直写**动态内存块（写入前校验许可）→ 经显示模块异步从内存读回（`display_async`）回传成果调度器显示。**资源管理器**（`resource_manager/` 文件夹：门面 + 监控器）提供动态内存监控：`resource_monitor` 信号触发生成快照（块元数据直读核心层，标签值经监控器 → 读取模块 → 线程处理器），经显示模块沿成果通路回传 GUI 面板（交互层，按钮切换显示）；块分配不经资源管理器，块释放无服务层信号入口（核心层 `deallocate` 提供）。

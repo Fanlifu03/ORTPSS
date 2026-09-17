@@ -7,9 +7,9 @@
 - 交互层：InputInteractor / ThrottleCoalescer / FileHandler / ViewportInteraction
           / OutputInteractor / Display / FileWriter
 - 层外：LoggingService（一份日志看全局，注入四层）
-- GUI：MainWindow（菜单 / 3D 视口 / 状态栏 / 资源监控面板停靠）
-  资源监控面板由服务层资源管理器自包含创建（resource_manager/ 文件夹：
-  监控器 + 面板，只向下读取，不与上层交流），装配层负责嵌入与启动
+- GUI：MainWindow（菜单 / 工具栏 / 3D 视口 / 状态栏 / 资源监控面板停靠）
+  资源监控面板位于交互层，按钮切换显示；快照请求经交互层 -> 业务层
+  （resource_monitor 信号）-> 服务层资源管理器，沿成果通路回传面板
 
 启动自愈：未经 conda activate 启动（如 VSCode 直接 Run）时自动把环境的
 Library\\bin 加入 DLL 搜索路径，避免 numpy BLAS/LAPACK 延迟加载致命崩溃；
@@ -224,8 +224,6 @@ def main() -> int:
             )
 
         ctx = build_app_context()
-        # 资源监控面板：资源管理器自包含创建（绑定快照），装配层嵌入主窗口
-        resource_panel = ctx.svc.resource.create_panel()
         window = MainWindow(
             log_service=ctx.log_svc,
             business=ctx.biz,
@@ -234,11 +232,8 @@ def main() -> int:
             display=ctx.display,
             file_handler=ctx.file_handler,
             viewport_interaction=ctx.viewport,
-            resource_panel=resource_panel,
         )
         window.show()
-        if resource_panel is not None:
-            resource_panel.start()
         ctx.log_svc.info(
             "app_started",
             window="MainWindow",

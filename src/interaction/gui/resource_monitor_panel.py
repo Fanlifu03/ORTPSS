@@ -1,15 +1,14 @@
 """资源监控面板 (ResourceMonitorPanel)。
 
-资源管理器的自包含 UI（与本模块同处 resource_manager/ 文件夹）：
+交互层 GUI 组件（src/interaction/gui/，与主窗口同层）：
 - 界面布局来自同目录 `resource_monitor_panel.ui`（运行时经 QUiLoader 加载）
-- QTimer 周期轮询「快照提供器」，表格展示三列：**文件名 / 状态 / PCA**
-  （文件名取自块内 source 标签——导入作业写入，缺省显示块名；
-  PCA 列多行显示全部参数：主轴方向 / 各轴方差 / 质心，未计算显示 —）
-- 快照提供器由资源管理器门面注入（ResourceManager.create_panel 绑定 snapshot）：
-  块元数据取自核心层动态内存管理器，标签值经监控器 -> 内存读取模块 ->
-  线程处理器读取（静默模式）；整个监控功能不与上层交流，只向下读取
-- 由装配层（main.py）经 MainWindow 以停靠窗口（QDockWidget）承载，
-  程序运行时直接显示
+- QTimer 周期发起快照**请求**：经输入交互器 -> 高频节流 -> 业务层
+  （resource_monitor 信号）-> 服务层资源管理器 snapshot
+- 快照数据沿成果通路**推送**回来（显示模块 -> 成果调度器 -> 输出交互器 ->
+  Qt 信号 -> MainWindow 转发 update_snapshot），表格展示三列：
+  文件名 / 状态 / PCA 全参数（主轴方向 / 各轴方差 / 质心）
+- 由 MainWindow 以停靠窗口（QDockWidget）承载，主窗口按钮切换显示
+  （默认隐藏，按下按钮后显示；不可见时暂停请求）
 """
 
 from __future__ import annotations
@@ -43,7 +42,7 @@ class ResourceMonitorPanel(QWidget):
 
     def __init__(self, parent: Any | None = None) -> None:
         super().__init__(parent)
-        self._provider: Callable[[], list[dict]] | None = None
+        self._request: Callable[[], bool] | None = None
 
         # 1. 从 .ui 文件加载界面（作为本控件的子控件）
         self._load_ui()
@@ -67,8 +66,8 @@ class ResourceMonitorPanel(QWidget):
         # 4. 刷新控件：定时器 + 手动刷新 + 间隔调节
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.CoarseTimer)
-        self._timer.timeout.connect(self.refresh)
-        self._btn.clicked.connect(self.refresh)
+        self._timer.timeout.connect(self._send_request)
+        self._btn.clicked.connect(self._send_request)
         self._spin.valueChanged.connect(self._on_interval_changed)
 
     # ------------------------------------------------------------------
@@ -102,52 +101,47 @@ class ResourceMonitorPanel(QWidget):
     # 数据注入与轮询
     # ------------------------------------------------------------------
 
-    def set_provider(self, provider: Callable[[], list[dict]] | None) -> None:
-        """注入快照提供器（返回行数据列表），注入后立即刷新一次。"""
-        self._provider = provider
-        self.refresh()
+    def set_request_callback(self, callback: Callable[[], bool] | None) -> None:
+        """注入快照请求回调（交互层输入交互器入口，装配时接线）。"""
+        self._request = callback
+
+    def _send_request(self) -> None:
+        """发起一次快照请求（QTimer 周期 / 立即刷新按钮共用）。"""
+        if self._request is not None:
+            self._request()
 
     def start(self, interval_ms: int | None = None) -> None:
-        """启动周期轮询（装配时调用；间隔由界面微调框决定）。"""
+        """启动周期请求（面板显示时由 showEvent 自动触发）。"""
         if interval_ms is not None:
             self._spin.setValue(int(interval_ms))
         self._timer.start(self._spin.value())
 
     def stop(self) -> None:
-        """停止周期轮询。"""
+        """停止周期请求。"""
         self._timer.stop()
 
     def _on_interval_changed(self, ms: int) -> None:
-        """刷新间隔调整（轮询中即时生效）。"""
+        """刷新间隔调整（请求中即时生效）。"""
         if self._timer.isActive():
             self._timer.start(ms)
 
     def showEvent(self, event: Any) -> None:
-        """面板可见时恢复轮询。"""
+        """面板可见时恢复周期请求。"""
         super().showEvent(event)
-        if self._provider is not None and not self._timer.isActive():
+        if self._request is not None and not self._timer.isActive():
             self._timer.start(self._spin.value())
 
     def hideEvent(self, event: Any) -> None:
-        """面板不可见（用户关闭停靠）时暂停轮询，节省开销。"""
+        """面板不可见（用户关闭停靠 / 按钮）时暂停请求，节省开销。"""
         super().hideEvent(event)
         self._timer.stop()
 
     # ------------------------------------------------------------------
-    # 刷新与展示
+    # 快照推送（成果通路回传，MainWindow 转发）
     # ------------------------------------------------------------------
 
-    def refresh(self) -> None:
-        """读取快照并刷新表格（失败保留上次数据，状态栏提示）。"""
-        provider = self._provider
-        if provider is None:
-            self._set_status("快照提供器未连接（等待装配层注入）", error=True)
-            return
-        try:
-            rows = provider()
-        except Exception as exc:  # noqa: BLE001
-            self._set_status(f"快照读取失败: {exc}", error=True)
-            return
+    def update_snapshot(self, rows: list[dict]) -> None:
+        """接收服务层推送的快照并刷新表格（MainWindow 经 Qt 信号转发）。"""
         self._populate(rows)
 
     def _populate(self, rows: list[dict]) -> None:

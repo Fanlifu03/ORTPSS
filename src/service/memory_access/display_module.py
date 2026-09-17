@@ -85,6 +85,14 @@ class DisplayModule:
 
         return read.read_async(requester, block_name, path, callback=_on_data, default=default)
 
+    def dispatch_result(self, value: Any) -> None:
+        """推送服务层计算类成果沿成果通路回传（非内存读取场景）。
+
+        如资源监控快照：ServiceManager 生成快照后经本方法回传，
+        _dispatch -> 成果调度器 -> 输出交互器 -> 显示。
+        """
+        self._dispatch(value)
+
     # ------------------------------------------------------------------
     # 内部
     # ------------------------------------------------------------------

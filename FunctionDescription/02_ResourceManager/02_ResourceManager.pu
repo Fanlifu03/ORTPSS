@@ -1,28 +1,56 @@
 @startuml ResourceManagerFlow
-' 功能二：资源管理器（自包含动态内存监控）数据流图（与 02_ResourceManager.md 对应）
-' 以 OverallArchitecture.pu 为基础改编：包结构 / 配色 / 组件别名与总体架构图一致，
-' 只保留本功能涉及的组件；监控链路编号 M1-M6，虚线为装配关系。
+' 功能二：资源管理器（动态内存监控）数据流图（与 02_ResourceManager.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：包结构 / 配色 / 组件别名与总体架构图一致。
+' 请求链路编号 M1-M6（面板 -> 交互层 -> 业务层 -> 服务层），回传链路 D6-D10 复用成果通路。
 !theme plain
 
 ' ===================== 全局样式（与总体架构图一致） =====================
-title 功能二：资源管理器（自包含监控）— 数据流（基于总体架构图简化）
+title 功能二：资源管理器（动态内存监控）— 数据流（基于总体架构图简化）
 skinparam componentStyle rectangle
 skinparam packageStyle rectangle
 skinparam shadowing false
 skinparam defaultFontName "Microsoft YaHei"
 skinparam ArrowColor #555555
 skinparam arrowThickness 1.5
-skinparam nodesep 70
+skinparam nodesep 60
 skinparam ranksep 90
+
+' ===================== 交互层 (Interaction) =====================
+package "交互层 (Interaction)" as pres #FDF3E7 {
+    package "输入 (Input)" as pres_in #FCE4D6 {
+        component "输入交互器\nInputInteractor\nhandle_resource_monitor" as App_Input
+        component "高频节流器\nThrottleCoalescer" as Pres_Throttle
+    }
+    package "输出 (Output)" as pres_out #DDEBF7 {
+        component "输出交互器\nOutputInteractor" as App_Output
+        component "显示\nDisplay" as pres_disp
+    }
+    package "GUI (PySide6)" as pres_gui #FCE4D6 {
+        component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期，按钮切换显示)" as GUI_Panel
+        component "主窗口\nMainWindow\n(_display_signal / 转发)" as GUI_Window
+    }
+}
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+    package "业务调度器\nBusinessScheduler" as App_Scheduler #D7E7F8 {
+        component "获取输入信号\nSignalAcquisition" as Scheduler_In
+        component "模块交互\nModuleInteraction\n(未注册 kind 转发)" as Scheduler_Mod
+        component "服务调度器\nServiceScheduler" as Scheduler_Compute
+    }
+    component "成果调度器\nResultScheduler" as App_Result
+}
 
 ' ===================== 服务层 (Service) =====================
 package "服务层 (Service)" as svc #FFF2CC {
+    component "服务管理器\nServiceManager\n(_handle_resource_monitor)" as Core_Compute
+
     package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
         component "内存读取模块\nMemoryReadModule" as Svc_Read
-        package "资源管理器\n(resource_manager/，自包含，只向下读取)" as Res_Manager #E8F0FE {
-            component "门面\nResourceManager\nmonitor / snapshot" as Svc_Res
-            component "监控器\nMonitor" as Svc_Res_Mon
-            component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期轮询)" as GUI_Panel #FCE4D6
+        component "显示模块\nDisplayModule\ndispatch_result" as Svc_Display
+        package "资源管理器\n(resource_manager/)" as Res_Manager #E8F0FE {
+            component "门面\nResourceManager\nsnapshot" as Svc_Res
+            component "监控器\nMonitor" as MON
         }
     }
 
@@ -39,32 +67,42 @@ package "核心层 (Core)" as core #E9F7EF {
     }
 }
 
-' ===================== 装配层（main.py，仅装配） =====================
-component "装配层\nmain.py（create_panel / 嵌入 / start）" as SNAP #FFF2CC
+' ===================== 请求链路（M1-M6） =====================
+' --- M1-M3 GUI 线程 + 节流线程 ---
+GUI_Panel --> App_Input : M1. handle_resource_monitor（QTimer 周期）
+App_Input --> Pres_Throttle : M2. 高频事件（合并）
+Pres_Throttle --> Scheduler_In : M3. 低频信号（50ms 定时下发）
+Scheduler_In --> Scheduler_Mod : M4. 信号分发（未注册 -> 转发）
+Scheduler_Mod --> Scheduler_Compute : M5. send_signal
+Scheduler_Compute --> Core_Compute : M6. receive_signal\n(resource_monitor)
 
-' ===================== 监控链路（GUI 面板周期轮询，M1-M6） =====================
-' --- M1-M3 GUI 线程（QTimer 周期） ---
-GUI_Panel --> Svc_Res : M1. refresh -> snapshot()
-Svc_Res --> DynMem_Manager : M2. 元数据直读（block_names 等）
-Svc_Res --> Svc_Res_Mon : M3. monitor（静默 log_event=False）
+' ===================== 快照生成（服务层 + 核心层） =====================
+Core_Compute --> Svc_Res : snapshot()
+Svc_Res --> DynMem_Manager : 元数据直读\n(block_names / get_block / keys)
+Svc_Res --> MON : monitor（静默 log_event=False）
+MON --> Svc_Read : read（同步包装）
+Svc_Read --> Core_Thread : 提交读取任务（许可校验）
+Core_Thread --> Compute_DynBlock : block.get(path)
 
-' --- M4-M6 读取任务提交（ortpss-svc 线程池） ---
-Svc_Res_Mon --> Svc_Read : M4. read（同步包装）
-Svc_Read --> Core_Thread : M5. 提交读取任务（许可校验）
-Core_Thread --> Compute_DynBlock : M6. block.get(path)
+' ===================== 回传链路（复用成果通路） =====================
+Svc_Res --> Svc_Display : 快照（dispatch_result）
+Svc_Display --> App_Result : 返回数据（on_result）
+App_Result --> App_Output : 输出内容
+App_Output --> pres_disp : 显示信号（show）
+pres_disp --> GUI_Window : Qt 信号（跨线程）
+GUI_Window --> GUI_Panel : update_snapshot（三列表格）
 
-' ===================== 装配关系（虚线，不承载数据） =====================
-SNAP ..> Svc_Res : create_panel() 创建并绑定快照
-SNAP ..> GUI_Panel : 嵌入主窗口停靠 / start()
+' ===================== 辅助关系（虚线） =====================
 DynMem_Manager ..> Core_Thread : 许可（读取前置校验）
 
 legend bottom
   <b>阅读提示</b>
-  整个功能不与上层交流：不接收业务层信号、不回传成果调度器。
-  M1-M3 GUI 线程（元数据直读核心层，RLock 保护）；
-  M4-M6 ortpss-svc 线程池（GUI 线程等待 timeout=1.0）。
-  块分配：服务管理器经外部动态内存管理器任务化下发（见功能一）；
-  释放：核心层 deallocate（无服务层信号入口）。
+  请求链路 M1-M3：GUI 线程（QTimer 周期）+ ortpss-throttle 节流线程；
+  M4-M6：业务层转发（未注册 kind 通用通路）。
+  快照生成：服务层（元数据直读核心层，RLock 保护）+
+  ortpss-svc 读取任务（许可校验）。
+  回传：显示模块 dispatch_result 沿成果通路 -> Qt 信号回 GUI 渲染。
+  按钮切换显示（默认隐藏）；分配 / 释放不经本功能。
 endlegend
 
 @enduml

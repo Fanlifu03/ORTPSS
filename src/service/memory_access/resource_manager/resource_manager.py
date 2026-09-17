@@ -1,11 +1,13 @@
 """资源管理器 (ResourceManager)。
 
-自包含的动态内存监控功能（整个功能不与上层交流，只向下读取）：
-- 门面：组合监控器，对外提供 monitor / snapshot / create_panel
+服务层内存访问模块的子组件：动态内存监控（门面 + 监控器）：
+- 门面：monitor（监控读取）/ snapshot（快照枚举）
 - 监控：经内存读取模块读取块内标签值（支持静默模式）
-- 快照：枚举块元数据（核心层直读）+ 标签值读取，供 UI 周期轮询
-- UI：create_panel 创建资源监控面板（Qt 面板与本模块同文件夹，
-  绑定本管理器快照；无 Qt 环境返回 None）
+- 快照：枚举块元数据（核心层直读）+ 标签值读取，供 GUI 资源监控面板展示
+
+UI 不在本包：资源监控面板位于交互层 `interaction/gui/`，面板周期经
+交互层 -> 业务层（resource_monitor 信号）请求快照，快照沿成果通路
+（显示模块 -> 成果调度器 -> 输出交互器 -> Qt 信号）回传面板渲染。
 
 块分配 / 释放均不属于资源管理器职责：
 - 分配由服务管理器经外部动态内存管理器任务化下发（见功能一）；
@@ -42,7 +44,7 @@ def _iter_block_paths(block: Any, max_depth: int = 4) -> list[str]:
 
 
 class ResourceManager:
-    """资源管理器（门面）：组合监控器，提供监控读取 / 快照 / 自包含 UI。"""
+    """资源管理器（门面）：组合监控器，提供监控读取与快照。"""
 
     def __init__(
         self,
@@ -153,27 +155,6 @@ class ResourceManager:
                 {"block": name, "version": version, "closed": closed, "items": items}
             )
         return rows
-
-    # ------------------------------------------------------------------
-    # 自包含 UI（资源监控面板，与本模块同文件夹）
-    # ------------------------------------------------------------------
-
-    def create_panel(self) -> Any | None:
-        """创建资源监控面板并绑定本管理器快照（无 Qt 环境返回 None）。
-
-        面板周期轮询 snapshot() 展示动态内存块；调用方（装配层）负责
-        将面板嵌入主窗口停靠位并 start() 启动轮询。
-        """
-        try:
-            from .resource_monitor_panel import ResourceMonitorPanel  # noqa: PLC0415
-        except Exception:  # noqa: BLE001 — PySide6 不可用
-            return None
-        try:
-            panel = ResourceMonitorPanel()
-            panel.set_provider(self.snapshot)
-            return panel
-        except Exception:  # noqa: BLE001
-            return None
 
     def __repr__(self) -> str:
         with self._lock:

@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from .file_import_dialog import FileImportDialog
+from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
 
 # .ui 文件位置（与模块同目录）
@@ -64,7 +65,6 @@ class MainWindow(QMainWindow):
         display: Any | None = None,
         file_handler: Any | None = None,
         viewport_interaction: Any | None = None,
-        resource_panel: Any | None = None,
         parent: Any | None = None,
     ) -> None:
         super().__init__(parent)
@@ -103,24 +103,46 @@ class MainWindow(QMainWindow):
         # 6. 连接动作信号
         self._connect_actions()
 
-        # 7. 资源监控面板（装配层注入：服务层资源管理器自包含创建，程序运行时直接显示）
-        self._resource_panel = resource_panel
-        if resource_panel is not None:
-            dock = QDockWidget("资源监控（动态内存）", self)
-            dock.setObjectName("resourceMonitorDock")
-            dock.setWidget(resource_panel)
-            self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        # 7. 资源监控面板（交互层组件，主窗口按钮切换显示；默认隐藏）
+        self._resource_panel = ResourceMonitorPanel()
+        self._resource_panel.set_request_callback(self._request_resource_snapshot)
+        self._resource_dock = QDockWidget("资源监控（动态内存）", self)
+        self._resource_dock.setObjectName("resourceMonitorDock")
+        self._resource_dock.setWidget(self._resource_panel)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._resource_dock)
+        self._resource_dock.hide()
+        self._act_resource_monitor = self.findChild(QAction, "act_resource_monitor")
+        if self._act_resource_monitor is not None:
+            self._act_resource_monitor.toggled.connect(self._toggle_resource_panel)
+            self._resource_dock.visibilityChanged.connect(
+                self._sync_resource_action
+            )
 
         # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
 
     # ------------------------------------------------------------------
-    # 子组件访问
+    # 资源监控面板（按钮切换显示；快照经成果通路回传后转发）
     # ------------------------------------------------------------------
 
+    def _request_resource_snapshot(self) -> bool:
+        """面板周期请求：经输入交互器 -> 节流 -> 业务层 -> 服务层快照。"""
+        if self._ii is None:
+            return False
+        return self._ii.handle_resource_monitor()
+
+    def _toggle_resource_panel(self, checked: bool) -> None:
+        """按钮切换：显示 / 隐藏资源监控面板。"""
+        self._resource_dock.setVisible(checked)
+
+    def _sync_resource_action(self, visible: bool) -> None:
+        """停靠可见性变化（如用户关闭停靠）同步按钮勾选态。"""
+        if self._act_resource_monitor is not None:
+            self._act_resource_monitor.setChecked(visible)
+
     @property
-    def resource_panel(self) -> Any | None:
-        """资源监控面板（装配层注入；不可用时为 None）。"""
+    def resource_panel(self) -> ResourceMonitorPanel | None:
+        """资源监控面板（快照经成果通路回传后由主窗口转发）。"""
         return self._resource_panel
 
     # ------------------------------------------------------------------
@@ -178,7 +200,18 @@ class MainWindow(QMainWindow):
         服务层以 trimesh 解析并存储 STL 模型，此处兼容两种网格：
         - pyvista DataSet：直接渲染；
         - trimesh.Trimesh：转换为 pyvista PolyData 后渲染。
+        资源监控快照（list[dict]）转发给资源监控面板。
         """
+        # 资源监控快照（resource_monitor 信号 -> 成果通路回传）转发面板
+        if (
+            isinstance(content, list)
+            and content
+            and isinstance(content[0], dict)
+            and "block" in content[0]
+        ):
+            self._resource_panel.update_snapshot(content)
+            self.statusBar().showMessage("资源监控快照已更新", 2000)
+            return
         try:
             import numpy as np
             import pyvista as pv

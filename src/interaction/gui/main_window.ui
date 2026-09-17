@@ -68,7 +68,14 @@
     </property>
     <addaction name="act_import_stl"/>
    </widget>
+   <widget class="QMenu" name="menuView">
+    <property name="title">
+     <string>视图(&amp;V)</string>
+    </property>
+    <addaction name="act_resource_monitor"/>
+   </widget>
    <addaction name="menuFile"/>
+   <addaction name="menuView"/>
   </widget>
   <widget class="QStatusBar" name="statusbar"/>
   <action name="act_import_stl">
@@ -77,6 +84,17 @@
    </property>
    <property name="statusTip">
     <string>导入 STL 文件到 3D 视口</string>
+   </property>
+  </action>
+  <action name="act_resource_monitor">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>资源监控</string>
+   </property>
+   <property name="statusTip">
+    <string>显示 / 隐藏资源监控面板</string>
    </property>
   </action>
  </widget>

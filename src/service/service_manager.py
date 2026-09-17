@@ -215,6 +215,7 @@ class ServiceManager:
         - "read"              : 读取动态内存（params: block_name, path, default, callback）
         - "write"             : 写入动态内存（params: block_name, path, value）
         - "display"           : 显示取数（params: block_name, path, default）
+        - "resource_monitor"  : 资源监控快照（无参数；快照沿成果通路回传 GUI 面板）
         - "config_apply"      : 配置下发生效（params: config）
 
         注：块释放不经信号链（资源管理器为自包含监控功能，不与上层交流；
@@ -266,6 +267,7 @@ class ServiceManager:
             "read": self._handle_read,
             "write": self._handle_write,
             "display": self._handle_display,
+            "resource_monitor": self._handle_resource_monitor,
             "config_apply": self._handle_config_apply,
         }
 
@@ -390,6 +392,21 @@ class ServiceManager:
     ) -> None:
         """显示取数（内存访问模块 / 显示模块）。"""
         self._display.display(self._requester, block_name, path, default)
+
+    def _handle_resource_monitor(self, task_id: str) -> None:
+        """资源监控快照（资源管理器）：快照沿成果通路回传 GUI 面板。
+
+        业务层 resource_monitor 信号 -> 本处理器：资源管理器生成快照
+        （块元数据核心层直读 + 标签值经监控器读取），经显示模块
+        dispatch_result 沿成果通路（成果调度器 -> 输出交互器）推送。
+        """
+        rows = self._resource.snapshot()
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is not None:
+                task["status"] = "done"
+                task["result"] = {"blocks": len(rows)}
+        self._display.dispatch_result(rows)
 
     def _handle_config_apply(self, task_id: str, config: dict) -> None:
         """配置下发生效（业务层 -> 服务层）。

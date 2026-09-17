@@ -2,7 +2,7 @@
 !theme plain
 
 ' ===================== 全局样式 =====================
-title 资源管理器 (ResourceManager) — 设计（自包含监控功能）
+title 资源管理器 (ResourceManager) — 设计（动态内存监控）
 skinparam componentStyle rectangle
 skinparam packageStyle rectangle
 skinparam shadowing false
@@ -12,37 +12,38 @@ skinparam arrowThickness 1.5
 skinparam nodesep 60
 skinparam ranksep 90
 
-' ===================== 资源管理器（自包含监控功能） =====================
-package "资源管理器 ResourceManager\n(resource_manager/，自包含监控，只向下读取)" as Res_Manager #D7E7F8 {
-    component "门面\nResourceManager\nmonitor / snapshot / create_panel" as Facade #D7E7F8
+' ===================== 资源管理器（服务层） =====================
+package "资源管理器 ResourceManager\n(resource_manager/)" as Res_Manager #D7E7F8 {
+    component "门面\nResourceManager\nmonitor / snapshot" as Facade #D7E7F8
     component "监控器\nMonitor" as Mon #E8F0FE
-    component "资源监控面板\nResourceMonitorPanel\n(QTimer 周期轮询)" as Panel #FCE4D6
 }
 
 ' ===================== 协作对象 =====================
 component "内存读取模块\nMemoryReadModule" as Svc_Read #FFF2CC
 component "线程处理器\nThreadProcessor" as TP #FFF2CC
+component "显示模块\nDisplayModule\ndispatch_result（成果通路）" as Svc_Display #FFF2CC
 component "动态内存管理器\nDynamicMemoryManager" as DynMgr #E9F7EF
 component "动态内存块\nDynamicMemoryBlock" as DynBlock #E9F7EF
-component "装配层\nmain.py（仅嵌入 + start）" as Asm #FFF2CC
+component "服务管理器\nServiceManager\n(resource_monitor 信号触发)" as Svc_Manager #FFF2CC
 
 ' ===================== 关系 =====================
-Asm ..> Panel : 嵌入主窗口停靠 / start()
-Facade --> Panel : create_panel 绑定 snapshot
-Panel --> Facade : 周期轮询 snapshot()
+Svc_Manager --> Facade : snapshot()
 Facade --> DynMgr : 块元数据直读（block_names 等）
 Facade --> Mon : monitor（静默）
 Mon --> Svc_Read : read
 Svc_Read --> TP : 提交读取任务（许可校验）
 TP --> DynBlock : block.get(path)
 DynMgr --> DynBlock : 拥有 / 控制
+Facade --> Svc_Display : 快照（dispatch_result 回传成果通路）
 
 note bottom of Facade
   **职责边界**
-  只向下读取，不与上层交流
-  （不接收业务层信号、不回传成果调度器）；
-  块分配：服务管理器经外部动态内存
-  管理器任务化下发；释放：核心层 deallocate
+  动态内存监控：信号触发快照 +
+  成果通路回传（UI 在交互层，
+  按钮切换显示）；
+  块分配：服务管理器经外部动态
+  内存管理器任务化下发；
+  释放：核心层 deallocate
 end note
 
 @enduml
