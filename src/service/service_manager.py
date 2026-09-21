@@ -390,8 +390,8 @@ class ServiceManager:
         path: str,
         default: Any = None,
     ) -> None:
-        """显示取数（内存访问模块 / 显示模块）。"""
-        self._display.display(self._requester, block_name, path, default)
+        """显示取数（内存访问模块 / 显示模块，非阻塞——结果沿成果通路回传）。"""
+        self._display.display_async(self._requester, block_name, path, default=default)
 
     def _handle_resource_monitor(self, task_id: str) -> None:
         """资源监控快照（资源管理器）：快照沿成果通路回传 GUI 面板。

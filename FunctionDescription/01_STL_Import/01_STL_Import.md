@@ -361,11 +361,13 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
     """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。"""
     import trimesh
 
+    from .pca_lib import compute_pca
+
     mesh = trimesh.load(path)  # trimesh.Trimesh（顶点 + 面片）
     if isinstance(mesh, trimesh.Scene):
         geoms = list(mesh.geometry.values())
         mesh = trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
-    pca = self._compute_pca(mesh)
+    pca = compute_pca(mesh)  # 共享 PCA 计算（pca_lib，库函数实现）
     # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
     with self._lock:
         tp, dyn_mgr, display = self._tp, self._dyn_mgr, self._display
@@ -385,9 +387,8 @@ def _import_job(self, requester: str, path: str, block_name: str) -> Any:
 ```
 
 ```python
-# src/service/execution/one_shot_compute/stl_import_module.py
-@staticmethod
-def _compute_pca(mesh: Any) -> dict | None:
+# src/service/execution/one_shot_compute/pca_lib.py（共享模块，导入与位姿重算共用）
+def compute_pca(mesh: Any) -> dict | None:
     """顶点协方差 PCA：特征分解得主轴方向、各轴方差与质心。"""
     try:
         import numpy as np

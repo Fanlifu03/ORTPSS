@@ -1,11 +1,11 @@
 @startuml PCABallDesign
-' 功能四：三位球（PCA 可视化与模型位姿调整）设计图（待实现）
-' 以 OverallArchitecture.pu 为基础改编：V = PCA 可视化链路（display_async 非阻塞读内存），
-' T = 位姿落地链路（经交互层 -> 业务层 -> 服务层分层信号），虚线为复用/辅助。
+' 功能四：三位球（PCA 可视化）数据流图（与 04_PCABall.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：V = PCA 可视化链路（display_async 非阻塞读内存）。
+' 位姿调整（平移/旋转）功能暂缓——设计稿归档于 git 历史。
 !theme plain
 
 ' ===================== 全局样式（与总体架构图一致） =====================
-title 功能四：三位球 — PCA 可视化与模型位姿调整（设计，待实现）
+title 功能四：三位球 — PCA 可视化（基于总体架构图简化）
 skinparam componentStyle rectangle
 skinparam packageStyle rectangle
 skinparam shadowing false
@@ -18,18 +18,16 @@ skinparam ranksep 90
 ' ===================== 交互层 (Interaction) =====================
 package "交互层 (Interaction)" as pres #FDF3E7 {
     package "输入 (Input)" as pres_in #FCE4D6 {
-        component "输入交互器\nInputInteractor\nhandle_model_transform(新增)" as App_Input
-        component "高频节流器\nThrottleCoalescer" as Pres_Throttle
+        component "输入交互器\nInputInteractor\nhandle_display" as App_Input
     }
     package "输出 (Output)" as pres_out #DDEBF7 {
         component "输出交互器\nOutputInteractor" as App_Output
         component "显示\nDisplay" as pres_disp
     }
     package "GUI (PySide6)" as pres_gui #FCE4D6 {
-        component "资源监控面板\nResourceMonitorPanel\n(选中联动，已有)" as GUI_Panel
-        component "主窗口\nMainWindow\n_draw_pca_ball / 应用位姿(新增)" as GUI_Window
-        component "3D 视口\nViewportWidget\nenable_trackball_actor_style(新增)\nget_actor_transform(新增)" as GUI_Viewport
-        component "三位球\npca_ball\n(质心球+三主轴箭头)(新增)" as BALL
+        component "主窗口\nMainWindow\npca dict 识别 / 绘制触发" as GUI_Window
+        component "三位球\npca_ball\n(质心球+三主轴箭头，等长)" as BALL
+        component "3D 视口\nViewportWidget" as GUI_Viewport
     }
 }
 
@@ -45,18 +43,11 @@ package "业务层 (Business)" as app #E8F0FE {
 
 ' ===================== 服务层 (Service) =====================
 package "服务层 (Service)" as svc #FFF2CC {
-    component "服务管理器\nServiceManager\n_handle_model_transform(新增)" as Core_Compute
+    component "服务管理器\nServiceManager\n(_handle_display)" as Core_Compute
 
     package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
         component "内存读取模块\nMemoryReadModule" as Svc_Read
-        component "内存写入模块\nMemoryWriteModule" as Svc_Write
         component "显示模块\nDisplayModule\ndisplay_async" as Svc_Display
-    }
-
-    package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
-        package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
-            component "模型位姿模块\nModelTransformModule\napply_transform(新增)" as Svc_Transform
-        }
     }
 
     component "线程处理器\nThreadProcessor" as Core_Thread
@@ -67,9 +58,8 @@ package "核心层 (Core)" as core #E9F7EF {
     package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
         package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
             component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
-            component "动态内存块\nDynamicMemoryBlock\n(mesh / pca 标签)" as Compute_DynBlock
+            component "动态内存块\nDynamicMemoryBlock\n(pca 标签)" as Compute_DynBlock
         }
-        component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
     }
 }
 
@@ -79,43 +69,19 @@ GUI_Window ..> Scheduler_Compute : V2-V4. 经业务层转发\n_handle_display ->
 Svc_Display --> Core_Thread : V5. 提交读取任务（许可校验）
 Core_Thread ..> Compute_DynBlock : V6. block.get("pca")
 Svc_Display ..> GUI_Window : V7. pca dict 回传（成果通路 -> Qt 信号）
-GUI_Window --> BALL : V8. 绘制三位球\npv.Sphere 质心球 + pv.Arrow 主轴x3\nadd_mesh(name="pca_ball")
-
-' ===================== 位姿链路 T（分层信号 + 异步落地） =====================
-' --- T1-T5 GUI 线程（拖拽预览 + 应用按钮） ---
-GUI_Viewport --> GUI_Window : T1. 拖拽 actor（预览）\nget_actor_transform -> 4x4
-GUI_Window --> App_Input : T2. handle_model_transform\n(model_transform 信号)
-App_Input --> Pres_Throttle : T3. 节流
-Pres_Throttle --> Scheduler_In : T4. 下发
-Scheduler_In --> Scheduler_Mod : T5. 分发（未注册 -> 转发）
-
-' --- T6-T8 业务层 -> 服务层 ---
-Scheduler_Mod --> Scheduler_Compute : T6. send_signal
-Scheduler_Compute --> Core_Compute : T7. receive_signal\n(model_transform)
-Core_Compute --> Svc_Transform : T8. 委托（run_oneshot）
-
-' --- T9-T13 位姿落地（ortpss-svc，单任务读-变-写） ---
-Svc_Transform --> Core_Thread : T9. 提交单任务（读-变-写，许可校验）
-Core_Thread --> Compute_DynBlock : T10. get -> apply_transform(T) -> set\n（版本自增 + 重算 PCA 复用 _compute_pca）
-Svc_Transform --> Svc_Display : T11. display_async 重渲染
-Svc_Display --> App_Result : T12. 成果回传
-App_Result --> App_Output : 输出内容
-App_Output --> pres_disp : 显示信号
-pres_disp --> GUI_Window : Qt 信号（跨线程）
-GUI_Window --> GUI_Viewport : 重渲染（actor 重建，位姿固化）
+GUI_Window --> BALL : V8. 绘制三位球\npv.Sphere 质心球 + pv.Arrow 主轴x3\nadd_mesh(name="pca_ball_*")
 
 ' ===================== 辅助关系（虚线） =====================
-GUI_Panel ..> GUI_Window : 选中模型（联动，已有）
-DynMem_Manager ..> Core_Thread : 许可（读写前置校验）
-Core_Compute --> Core_Signal : 任务化分配（已有，见功能一）
+DynMem_Manager ..> Core_Thread : 许可（读取前置校验）
+GUI_Viewport ..> GUI_Window : 选中模型（联动，已有）
 
 legend bottom
-  <b>设计状态：待实现（本文档为实现方案）</b>
-  可视化链路 V：display_async 非阻塞读内存 pca（经读取模块 + 许可，不用快照缓存）。
-  位姿链路 T：拖拽仅为 actor 预览；「应用位姿」经分层信号落地——
-  T1-T5 GUI 线程，T6-T8 业务转发，T9-T13 ortpss-svc 异步
-  （apply_transform 直写 + 重算 PCA + 重渲染）。
-  呈现与落地分离：内存是唯一事实来源。
+  <b>阅读提示</b>
+  V1：GUI 线程（低频直通）；V2-V4：业务层转发（未注册 kind 通用通路）；
+  V5-V6：ortpss-svc 读取任务（许可校验），GUI 线程非阻塞；
+  V7-V8：成果通路回传（Qt 信号）后 GUI 绘制。
+  每次绘制都是一次独立的内存读取（不用快照缓存）。
+  位姿调整（平移/旋转）功能暂缓——设计稿归档于 git 历史。
 endlegend
 
 @enduml

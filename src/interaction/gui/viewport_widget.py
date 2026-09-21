@@ -32,6 +32,7 @@ class ViewportWidget(QWidget):
         self._result_actor: Any | None = None   # 当前成果模型 actor
         self._current_source: str | None = None  # 当前模型身份（source 文件名）
         self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
+        self._pca_ball_actors: list = []         # 三位球 actors（质心球 + 主轴箭头）
         self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str], None] | None = None  # 拾取回调（视口 -> 面板联动）
 
@@ -191,6 +192,78 @@ class ViewportWidget(QWidget):
         """当前渲染模型的身份（source 文件名；无渲染模型为 None）。"""
         with self._lock:
             return self._current_source
+
+    # ------------------------------------------------------------------
+    # 三位球（PCA 可视化：质心球 + 三主轴箭头）
+    # ------------------------------------------------------------------
+
+    def draw_pca_ball(self, pca: dict) -> None:
+        """绘制三位球：质心球 + 三主轴箭头（长度 ∝ 各轴方差，RGB 区分主次轴）。"""
+        with self._lock:
+            plotter, actor = self._interactor, self._result_actor
+        if plotter is None:
+            return
+        self.remove_pca_ball()
+        try:
+            import numpy as np
+            import pyvista as pv
+
+            center = np.asarray(pca.get("center"), dtype=np.float64)
+            axes = pca.get("axes") or []
+            values = pca.get("values") or []
+            if not len(axes) or not len(values):
+                return
+            # 箭头等长：均为模型包围盒对角线的 40%（RGB 区分第一/二/三主轴）
+            diag = 0.0
+            if actor is not None:
+                b = actor.GetBounds()
+                diag = float(
+                    np.linalg.norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]])
+                )
+            if diag <= 0:
+                diag = 1.0
+            L = 0.4 * diag
+            colors = ((0.9, 0.15, 0.1), (0.1, 0.55, 0.9), (0.15, 0.75, 0.2))
+            with self._lock:
+                self._pca_ball_actors = []
+            sphere = pv.Sphere(radius=0.05 * diag, center=center)
+            self._pca_ball_actors.append(
+                plotter.add_mesh(
+                    sphere, color=(1.0, 0.8, 0.0), opacity=0.5,
+                    name="pca_ball_center",
+                )
+            )
+            for i, axis in enumerate(axes, 1):
+                direction = np.asarray(axis, dtype=np.float64)
+                norm = float(np.linalg.norm(direction))
+                if norm == 0:
+                    continue
+                arrow = pv.Arrow(
+                    start=center,
+                    direction=direction / norm,
+                    scale=L,
+                )
+                self._pca_ball_actors.append(
+                    plotter.add_mesh(
+                        arrow, color=colors[(i - 1) % 3], name=f"pca_ball_axis{i}"
+                    )
+                )
+        except Exception:  # noqa: BLE001 — 数据异常 / 无 GL 等
+            with self._lock:
+                self._pca_ball_actors = []
+
+    def remove_pca_ball(self) -> None:
+        """移除三位球 actor（勾选关闭 / 模型切换时）。"""
+        with self._lock:
+            plotter, actors = self._interactor, self._pca_ball_actors
+            self._pca_ball_actors = []
+        if plotter is None:
+            return
+        for actor in actors:
+            try:
+                plotter.remove_actor(actor)
+            except Exception:  # noqa: BLE001 — 已移除
+                pass
 
     def add_axes_at_origin(self, **kwargs: Any) -> Any | None:
         """在原点添加 XYZ 坐标轴。"""

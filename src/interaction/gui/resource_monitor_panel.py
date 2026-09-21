@@ -69,7 +69,8 @@ class ResourceMonitorPanel(QWidget):
         self._timer.timeout.connect(self._send_request)
         self._btn.clicked.connect(self._send_request)
         self._spin.valueChanged.connect(self._on_interval_changed)
-        self._select_callback: Callable[[str | None], None] | None = None
+        self._select_callback: Callable[[str | None, str | None], None] | None = None
+        self._last_rows: list[dict] = []
         self._selected_name: str | None = None  # 快照刷新时保持选中（按文件名）
 
     # ------------------------------------------------------------------
@@ -107,22 +108,27 @@ class ResourceMonitorPanel(QWidget):
         """注入快照请求回调（交互层输入交互器入口，装配时接线）。"""
         self._request = callback
 
-    def set_select_callback(self, callback: Callable[[str | None], None] | None) -> None:
-        """注入选中回调（面板选中模型 -> 主窗口 -> 视口高亮联动）。"""
+    def set_select_callback(
+        self, callback: Callable[[str | None, str | None], None] | None
+    ) -> None:
+        """注入选中回调（面板选中模型 -> 主窗口 -> 视口高亮 + pca 请求联动）。"""
         self._select_callback = callback
         self._table.itemSelectionChanged.connect(self._on_selection_changed)
 
     def _on_selection_changed(self) -> None:
-        """选中行变化：回调选中模型的文件名（无选中传 None）。"""
+        """选中行变化：回调选中模型的文件名与块名（无选中传 None）。"""
         if self._select_callback is None:
             return
         selection = self._table.selectionModel()
         rows = selection.selectedRows() if selection is not None else []
-        filename = None
+        filename = block = None
         if rows:
-            item = self._table.item(rows[0].row(), 0)
+            row = rows[0].row()
+            item = self._table.item(row, 0)
             filename = item.text() if item is not None else None
-        self._select_callback(filename)
+            if 0 <= row < len(self._last_rows):
+                block = self._last_rows[row].get("block")
+        self._select_callback(filename, block)
 
     def select_model_by_name(self, name: str) -> bool:
         """按文件名选中模型行（视口拾取 -> 面板联动）；未找到返回 False。"""
@@ -142,6 +148,14 @@ class ResourceMonitorPanel(QWidget):
             return None
         item = self._table.item(rows[0].row(), 0)
         return item.text() if item is not None else None
+
+    def selected_block(self) -> str | None:
+        """当前选中行对应的块名（无选中返回 None）。"""
+        selection = self._table.selectionModel()
+        rows = selection.selectedRows() if selection is not None else []
+        if not rows or rows[0].row() >= len(self._last_rows):
+            return None
+        return self._last_rows[rows[0].row()].get("block")
 
     def _send_request(self) -> None:
         """发起一次快照请求（QTimer 周期 / 立即刷新按钮共用）。"""
@@ -187,6 +201,7 @@ class ResourceMonitorPanel(QWidget):
 
         周期刷新会重建表格：按文件名保持选中行（联动状态不被刷掉）。
         """
+        self._last_rows = list(rows)
         self._selected_name = self.selected_filename()
         table = self._table
         table.blockSignals(True)  # 重建期间屏蔽选中回调（恢复选中后再放行）

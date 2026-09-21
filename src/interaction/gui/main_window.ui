@@ -73,6 +73,7 @@
      <string>视图(&amp;V)</string>
     </property>
     <addaction name="act_resource_monitor"/>
+    <addaction name="act_pca_ball"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuView"/>
@@ -95,6 +96,17 @@
    </property>
    <property name="statusTip">
     <string>显示 / 隐藏资源监控面板</string>
+   </property>
+  </action>
+  <action name="act_pca_ball">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="text">
+    <string>三位球（PCA）</string>
+   </property>
+   <property name="statusTip">
+    <string>显示 / 隐藏选中模型的 PCA 主轴（三位球）</string>
    </property>
   </action>
  </widget>
