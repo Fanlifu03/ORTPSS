@@ -75,6 +75,16 @@
       </widget>
      </item>
      <item>
+      <widget class="QPushButton" name="editPcaBtn">
+       <property name="text">
+        <string>编辑 PCA</string>
+       </property>
+       <property name="toolTip">
+        <string>数值化修改选中模型的 PCA（改变模型位姿）</string>
+       </property>
+      </widget>
+     </item>
+     <item>
       <widget class="QPushButton" name="refreshBtn">
        <property name="text">
         <string>立即刷新</string>

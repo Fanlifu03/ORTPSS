@@ -1,12 +1,14 @@
 # 功能四：三位球（PCA 可视化）— 设计与实现
 
 > 范围：本文件夹描述**三位球**功能——把模型的 PCA 结果绘制成 3D 可视化标志物（质心球 + 三主轴箭头）。
-> 状态：**✅ 已实现**（2026-09-10，PCA 可视化部分）。`_compute_pca` 已提取为共享模块 `pca_lib.py`（功能一与功能四共用，库函数实现）。
-> **位姿调整（平移 / 旋转）功能暂缓**：交互方案尚未完全确定，设计稿已归档于 git 历史，待功能定义明确后再按同一分层管道实现。
+> 状态：**✅ 已实现**（2026-09-21，PCA 可视化 + PCA 编辑改位姿）。`_compute_pca` 与 `pca_to_transform` 统一实现于共享模块 `pca_lib.py`（库函数 / 纯函数，功能一与功能四共用）。
 
 ## 1. 功能概述
 
-三位球 = **PCA 的图形化呈现**：选中模型后，在 3D 视口中于模型**质心**处绘制三根**主轴箭头**（方向 = `pca.axes`，三箭等长 = 模型包围盒对角线 × 0.4）与一个**基准球**（质心标志），直观展示模型的主方向与分布。
+三位球 = **PCA 的图形化呈现 + PCA 数值编辑改位姿**：
+
+- **可视化**：选中模型后，在 3D 视口中于模型**质心**处绘制三根**主轴箭头**（方向 = `pca.axes`，三箭等长 = 模型包围盒对角线 × 0.4）与一个**基准球**（质心标志），直观展示模型的主方向与分布；
+- **编辑改位姿**：面板「编辑 PCA」按钮打开数值编辑对话框（质心 xyz / 主轴旋转 / 主轴缩放），确认后由新旧 PCA 推导 4x4 变换矩阵，经 `model_transform` 信号分层落地——模型位姿随之改变。
 
 **数据流一句话**（线程归属见 §5）：
 
@@ -32,7 +34,7 @@
 | # | 文件 | 层 | 在本功能中的角色 |
 | --- | --- | --- | --- |
 | 1 | `src/service/execution/one_shot_compute/stl_import_module.py` | 服务 | PCA 计算落块（经 `pca_lib.compute_pca`）与显示回传模式（`display_async`）——本功能的数据来源与链路模板 |
-| 2 | `src/service/execution/one_shot_compute/pca_lib.py` | 服务 | PCA 共享计算（库函数实现）：功能一落块与本功能读取后的数据基础 |
+| 2 | `src/service/execution/one_shot_compute/pca_lib.py` | 服务 | PCA 共享计算：`compute_pca`（特征分解）+ `pca_to_transform`（由新旧 PCA 推导变换矩阵，纯函数） |
 | 3 | `src/service/memory_access/display_module.py` | 服务 | `display_async`：非阻塞提交读取任务；`_dispatch` 沿成果通路回传 |
 | 4 | `src/service/memory_access/memory_read_module.py` | 服务 | 读取任务提交线程处理器（许可校验） |
 | 5 | `src/service/execution/thread_processor.py` | 服务 | `ortpss-svc` 线程池执行读取任务 |
@@ -42,7 +44,11 @@
 | 9 | `src/interaction/input/input_interactor.py` | 交互 | `handle_display`：打包 display 信号（低频直通） |
 | 10 | `src/business/scheduler/result_scheduler.py` / `src/interaction/output/*` | 业务/交互 | 成果回传通路（pca dict 回到主窗口） |
 | 11 | `src/interaction/gui/viewport_widget.py` | 交互 | `draw_pca_ball` / `remove_pca_ball`：三位球绘制与移除 |
-| 12 | `src/interaction/gui/main_window.py` | 交互 | pca dict 识别、绘制触发、视图菜单接线 |
+| 12 | `src/interaction/gui/main_window.py` | 交互 | pca dict 识别、绘制触发、视图菜单接线、「编辑 PCA」入口 |
+| 13 | `src/interaction/gui/pca_edit_dialog.py` | 交互 | PCA 编辑对话框：数值输入（质心 / 欧拉角 / 缩放）→ 调用 `pca_to_transform` 推导矩阵 |
+| 14 | `src/service/execution/one_shot_compute/model_transform_module.py` | 服务 | `ModelTransformModule`：单任务读-变-写（读 mesh → apply_transform → 重算 PCA → 直写 → display_async 重渲染） |
+| 15 | `src/interaction/input/input_interactor.py` | 交互 | `handle_model_transform`：打包 model_transform 信号（低频直通） |
+| 16 | `src/service/service_manager.py` | 服务 | `_handle_model_transform`：矩阵校验并委托模型位姿模块 |
 
 ## 4. 代码之间如何运转（按执行顺序，已实现）
 
@@ -78,13 +84,15 @@
 | 失败点 | 行为 |
 | --- | --- |
 | `pca` 缺失（退化网格） | `compute_pca` 返回 None → 面板 PCA 列显示 `—`；display 信号读取回传 None → 不绘制 |
-| 未选中模型 | 勾选三位球时状态栏提示「请先导入模型」 |
+| 未选中模型 | 勾选三位球时状态栏提示「请先导入模型」；「编辑 PCA」提示「PCA 未计算」 |
 | 读取许可缺失 / 线程池停止 | 既有失败路径（`PermissionError` / `RuntimeError` → `on_error`） |
+| 编辑目标非法（轴不正交 / σ 非正） | 对话框返回 None → 状态栏提示「目标值非法」 |
 
 ## 5. 设计要点
 
 1. **显示走内存**：三位球数据每次绘制都从动态内存块读取（经读取模块 + 许可），不用快照缓存——与 mesh 显示同构。
 2. **非阻塞**：`display_async` 提交即返回，不阻塞 GUI / 节流线程（同步读会挂死节流干道，已规避）。
 3. **PCA 计算统一**：`pca_lib.compute_pca` 为唯一实现（库函数），导入落块与本功能共用。
-4. **位姿调整（平移 / 旋转）暂缓**：交互方案尚未完全确定，设计稿（任务化信号 `model_transform` + 单任务读-变-写 + Actor 交互样式）已归档于 git 历史，功能定义明确后可按同一分层管道实现。
-5. **与联动的关系**：三位球跟随「当前选中模型」（功能二 §7 的联动结果），随选中切换与重渲染自动重绘。
+4. **PCA 编辑改位姿（已实现）**：对话框内 `pca_to_transform` 由新旧 PCA 推导 T（纯函数，pca_lib）→ `model_transform` 信号（低频直通）→ 单任务读-变-写（许可、版本自增）→ 重算 PCA ≈ 目标 → display_async 重渲染 + 三位球重绘。
+5. **与联动的关系**：三位球跟随「当前选中模型」（功能二 §7 的联动结果），随选中切换与重渲染自动重绘；「编辑 PCA」作用于当前选中行对应的块。
+6. **拖拽预览暂缓**：Actor 交互样式拖拽（视口直接拖模型）交互未定，数值编辑已覆盖位姿需求；视口方法（`get_actor_transform` 等）保留可复用。

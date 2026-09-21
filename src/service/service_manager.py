@@ -27,6 +27,7 @@ from typing import Any
 
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
+from .execution.one_shot_compute.model_transform_module import ModelTransformModule
 from .execution.one_shot_compute.stl_import_module import StlImportModule
 from .execution.simulation_step import SimulationStep
 from .execution.thread_processor import ThreadProcessor
@@ -95,6 +96,14 @@ class ServiceManager:
         # STL 导入模块（执行模块：线程处理器直写动态内存 + 显示回传；
         # 块分配由本管理器经外部动态内存管理器任务化下发，不经资源管理器）
         self._stl_import = StlImportModule(
+            thread_processor=self._thread_processor,
+            dynamic_memory_manager=dyn_mgr,
+            display_module=self._display,
+            computation_module=self._computation,
+            log_service=log_service,
+        )
+        # 模型位姿模块（执行模块：单任务读-变-写 + 重算 PCA + 重渲染）
+        self._model_transform = ModelTransformModule(
             thread_processor=self._thread_processor,
             dynamic_memory_manager=dyn_mgr,
             display_module=self._display,
@@ -216,6 +225,7 @@ class ServiceManager:
         - "write"             : 写入动态内存（params: block_name, path, value）
         - "display"           : 显示取数（params: block_name, path, default）
         - "resource_monitor"  : 资源监控快照（无参数；快照沿成果通路回传 GUI 面板）
+        - "model_transform"   : 模型位姿变换（params: block_name, matrix——16 元素 4x4 行主序）
         - "config_apply"      : 配置下发生效（params: config）
 
         注：块释放不经信号链（资源管理器为自包含监控功能，不与上层交流；
@@ -268,6 +278,7 @@ class ServiceManager:
             "write": self._handle_write,
             "display": self._handle_display,
             "resource_monitor": self._handle_resource_monitor,
+            "model_transform": self._handle_model_transform,
             "config_apply": self._handle_config_apply,
         }
 
@@ -407,6 +418,27 @@ class ServiceManager:
                 task["status"] = "done"
                 task["result"] = {"blocks": len(rows)}
         self._display.dispatch_result(rows)
+
+    def _handle_model_transform(
+        self,
+        task_id: str,
+        block_name: str = "stl_models",
+        matrix: list[float] | None = None,
+    ) -> None:
+        """模型位姿变换（执行模块 / 模型位姿模块）：单任务读-变-写 + 重算 PCA + 重渲染。"""
+        if matrix is None or len(matrix) != 16:
+            self._report_error(
+                task_id, ValueError("model_transform requires a 16-element matrix")
+            )
+            return
+        self._model_transform.run(
+            self._requester,
+            task_id,
+            block_name,
+            [float(v) for v in matrix],
+            on_progress=self._report_progress,
+            on_error=self._report_error,
+        )
 
     def _handle_config_apply(self, task_id: str, config: dict) -> None:
         """配置下发生效（业务层 -> 服务层）。

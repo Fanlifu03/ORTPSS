@@ -33,6 +33,7 @@ class ViewportWidget(QWidget):
         self._current_source: str | None = None  # 当前模型身份（source 文件名）
         self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
         self._pca_ball_actors: list = []         # 三位球 actors（质心球 + 主轴箭头）
+        self._origin_actors: list = []           # 原点标志 actors（XYZ 轴线 + 原点球）
         self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str], None] | None = None  # 拾取回调（视口 -> 面板联动）
 
@@ -87,18 +88,70 @@ class ViewportWidget(QWidget):
     # ------------------------------------------------------------------
 
     def _safe_setup_base_scene(self) -> None:
-        """窗口显示且渲染上下文就绪后安全添加基础场景（原点 + 坐标轴）。"""
+        """窗口显示且渲染上下文就绪后安全添加基础场景（常显原点标志）。"""
         if self._interactor is None:
             return
         if not self.isVisible():
             # 窗口尚未显示：稍后重试
             QTimer.singleShot(300, self._safe_setup_base_scene)
             return
+        self._ensure_origin_marker()
+        self._interactor.render()
+
+    def _ensure_origin_marker(self) -> None:
+        """保持原点常显：按当前模型尺度重绘 XYZ 轴线与原点球。
+
+        pyvista 的 add_axes_at_origin 为固定世界尺寸（约 1 单位），模型导入
+        后相机拉远即小到不可见。此处以当前模型 actor 包围盒对角线为尺度
+        重绘标志（轴线长 ≈ 对角线 × 0.3），每次场景变化（add_mesh）后调用；
+        无模型时按单位尺度显示。
+        """
+        with self._lock:
+            plotter, actor = self._interactor, self._result_actor
+        if plotter is None:
+            return
         try:
-            # 只显示轴（labels_off=True 隐藏 XYZ 字母标签）
-            self._interactor.add_axes_at_origin(line_width=2, labels_off=True)
-            self._interactor.render()                          # 实时刷新视口
-        except Exception:  # noqa: BLE001
+            import numpy as np
+            import pyvista as pv
+
+            for old in self._origin_actors:
+                try:
+                    plotter.remove_actor(old)
+                except Exception:  # noqa: BLE001 — 已移除
+                    pass
+            self._origin_actors = []
+
+            diag = 1.0
+            if actor is not None:
+                try:
+                    b = actor.GetBounds()
+                    diag = float(
+                        np.linalg.norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]])
+                    )
+                except Exception:  # noqa: BLE001 — actor 状态异常
+                    diag = 1.0
+            L = 0.3 * diag if diag > 1e-9 else 1.0
+
+            origin = np.zeros(3)
+            for direction, color in (
+                (np.array([1.0, 0.0, 0.0]), (0.85, 0.15, 0.1)),
+                (np.array([0.0, 1.0, 0.0]), (0.15, 0.7, 0.2)),
+                (np.array([0.0, 0.0, 1.0]), (0.15, 0.35, 0.9)),
+            ):
+                # 纯 PolyData 线段（不经 pv.Line，避免环境依赖）
+                axis_mesh = pv.PolyData(np.array([origin, direction * L]))
+                axis_mesh.lines = np.array([2, 0, 1])
+                self._origin_actors.append(
+                    plotter.add_mesh(
+                        axis_mesh, color=color, line_width=3,
+                        name=f"origin_axis_{int(direction[0] * 4 + direction[1] * 2 + direction[2])}",
+                    )
+                )
+            dot = pv.Sphere(radius=0.02 * diag, center=origin)
+            self._origin_actors.append(
+                plotter.add_mesh(dot, color=(1.0, 1.0, 1.0), name="origin_dot")
+            )
+        except Exception:  # noqa: BLE001 — 无 GL / 空场景等
             pass
 
     # ------------------------------------------------------------------
@@ -118,6 +171,7 @@ class ViewportWidget(QWidget):
         with self._lock:
             self._result_actor = actor
             self._current_source = source
+        self._ensure_origin_marker()  # 场景变化后保持原点常显（按尺度重绘）
         self._enable_mesh_picking()
         return actor
 
@@ -192,6 +246,44 @@ class ViewportWidget(QWidget):
         """当前渲染模型的身份（source 文件名；无渲染模型为 None）。"""
         with self._lock:
             return self._current_source
+
+    # ------------------------------------------------------------------
+    # 位姿交互（PCA 编辑改位姿：拖拽平移 / 旋转 actor，应用后经信号落地）
+    # ------------------------------------------------------------------
+
+    def enable_actor_interaction_style(self) -> None:
+        """切换为 Actor 交互样式：鼠标拖拽直接平移 / 旋转模型（预览）。"""
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None:
+            return
+        try:
+            plotter.enable_trackball_actor_style()
+        except Exception:  # noqa: BLE001 — pyvista 版本差异
+            pass
+
+    def restore_camera_style(self) -> None:
+        """恢复相机交互样式（旋转 / 缩放 / 平移视角）。"""
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None:
+            return
+        try:
+            plotter.enable_trackball_style()
+        except Exception:  # noqa: BLE001 — pyvista 版本差异
+            pass
+
+    def get_actor_transform(self) -> list[float] | None:
+        """读取当前成果模型的 4x4 位姿矩阵（行主序 16 元素；无模型为 None）。"""
+        with self._lock:
+            actor = self._result_actor
+        if actor is None:
+            return None
+        try:
+            m = actor.GetMatrix()
+            return [m.GetElement(r, c) for r in range(4) for c in range(4)]
+        except Exception:  # noqa: BLE001
+            return None
 
     # ------------------------------------------------------------------
     # 三位球（PCA 可视化：质心球 + 三主轴箭头）

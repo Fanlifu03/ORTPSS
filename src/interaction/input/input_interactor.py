@@ -115,6 +115,23 @@ class InputInteractor:
         """视口鼠标移动（高频事件别名）。"""
         return self.handle_viewport(x, y, **payload)
 
+    def handle_model_transform(
+        self, block_name: str, matrix: list[float], **payload: Any
+    ) -> bool:
+        """模型位姿变换请求（低频直通，离散动作）。
+
+        业务层转发服务调度器，服务层模型位姿模块单任务读-变-写
+        （apply_transform + 重算 PCA + 重渲染）。
+        """
+        signal = {
+            "task_id": f"mtransform_{time.monotonic_ns()}",
+            "kind": "model_transform",
+            "block_name": block_name,
+            "matrix": [float(v) for v in matrix],
+            **payload,
+        }
+        return self.emit_low_frequency(signal)
+
     def handle_resource_monitor(self, **payload: Any) -> bool:
         """资源监控快照请求（高频，经节流器合并）。
 

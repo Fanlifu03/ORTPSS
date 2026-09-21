@@ -19,7 +19,7 @@
 | [`01_STL_Import/`](01_STL_Import/01_STL_Import.md) | STL 文件导入（菜单 → 对话框 → 交互层 → 节流 → 业务层 → 任务化分配 → 解析 + PCA → 3D 视口渲染） | ✅ 已写 |
 | [`02_ResourceManager/`](02_ResourceManager/02_ResourceManager.md) | 资源管理器（动态内存监控：面板在交互层（视图菜单勾选显示），快照请求经交互层 → 业务层 → 服务层，沿成果通路回传） | ✅ 已写 |
 | [`03_Display/`](03_Display/03_Display.md) | 显示功能（成果取数回传渲染：display_async 独立读取 → 成果调度器 → 输出交互器 → Qt 信号 → 3D 视口） | ✅ 已写 |
-| [`04_PCABall/`](04_PCABall/04_PCABall.md) | 三位球（PCA 可视化：质心球 + 三主轴箭头，随选中模型绘制；位姿调整功能规划中） | ✅ 已实现（可视化） |
+| [`04_PCABall/`](04_PCABall/04_PCABall.md) | 三位球（PCA 可视化 + 编辑改位姿：质心球 + 三主轴箭头；编辑 PCA 值经 model_transform 信号改变模型位姿） | ✅ 已实现 |
 | （待建） | 文件保存（file_save） | ⏳ 待写 |
 | （待建） | 视口鼠标交互（viewport） | ⏳ 待写 |
 | （待建） | 一次性计算（compute） | ⏳ 待写 |

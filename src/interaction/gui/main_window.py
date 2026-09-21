@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from .file_import_dialog import FileImportDialog
+from .pca_edit_dialog import PcaEditDialog
 from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
 
@@ -118,9 +119,10 @@ class MainWindow(QMainWindow):
                 self._sync_resource_action
             )
 
-        # 联动：视口拾取模型 -> 面板选中对应行 + 发起 pca 请求；面板选中 -> 视口高亮模型
+        # 联动：视口拾取模型 -> 面板选中对应行 + 发起 pca 请求；面板选中行 -> 视口高亮模型
         self._viewport.set_pick_callback(self._on_model_picked)
         self._resource_panel.set_select_callback(self._on_panel_model_selected)
+        self._resource_panel.set_edit_pca_callback(self._on_edit_pca)
 
         # 三位球（PCA 可视化）：视图菜单勾选开启
         self._pca_ball_enabled = False
@@ -191,6 +193,24 @@ class MainWindow(QMainWindow):
         """发起 pca 读取请求（display 信号，非阻塞；结果沿成果通路回传）。"""
         if self._ii is not None:
             self._ii.handle_display(block_name, "pca")
+
+    def _on_edit_pca(self) -> None:
+        """编辑 PCA：打开对话框数值化修改，确认后经 model_transform 信号落地。"""
+        pca = self._resource_panel.selected_pca()
+        if not pca:
+            self.statusBar().showMessage("编辑 PCA：请先导入模型（PCA 未计算）", 3000)
+            return
+        dialog = PcaEditDialog(pca, parent=self)
+        if dialog.exec() != PcaEditDialog.DialogCode.Accepted:
+            return
+        matrix = dialog.transform()
+        if matrix is None:
+            self.statusBar().showMessage("编辑 PCA：目标值非法", 3000)
+            return
+        block = self._resource_panel.selected_block() or "stl_models"
+        if self._ii is not None:
+            self._ii.handle_model_transform(block, matrix)
+            self.statusBar().showMessage("PCA 位姿变换应用中…", 3000)
 
     def _draw_pca_ball(self, pca: dict) -> None:
         """依据 pca（质心 / 主轴 / 方差）绘制三位球。"""

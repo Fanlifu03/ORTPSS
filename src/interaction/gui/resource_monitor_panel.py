@@ -52,6 +52,7 @@ class ResourceMonitorPanel(QWidget):
         self._status = self._child(QLabel, "statusLabel")
         self._spin = self._child(QSpinBox, "refreshSpin")
         self._btn = self._child(QPushButton, "refreshBtn")
+        self._edit_pca_btn = self._child(QPushButton, "editPcaBtn")
 
         # 3. 表格展示配置（只读、整行选择、末列拉伸；两列：文件名 / 状态）
         table = self._table
@@ -70,6 +71,7 @@ class ResourceMonitorPanel(QWidget):
         self._btn.clicked.connect(self._send_request)
         self._spin.valueChanged.connect(self._on_interval_changed)
         self._select_callback: Callable[[str | None, str | None], None] | None = None
+        self._edit_pca_callback: Callable[[], None] | None = None
         self._last_rows: list[dict] = []
         self._selected_name: str | None = None  # 快照刷新时保持选中（按文件名）
 
@@ -115,6 +117,25 @@ class ResourceMonitorPanel(QWidget):
         self._select_callback = callback
         self._table.itemSelectionChanged.connect(self._on_selection_changed)
 
+    def set_edit_pca_callback(self, callback: Callable[[], None] | None) -> None:
+        """注入「编辑 PCA」回调（打开 PCA 编辑对话框，数值化修改位姿）。"""
+        self._edit_pca_callback = callback
+        self._edit_pca_btn.clicked.connect(self._on_edit_pca)
+
+    def _on_edit_pca(self) -> None:
+        """编辑 PCA 按钮：通知主窗口打开 PCA 编辑对话框。"""
+        if self._edit_pca_callback is not None:
+            self._edit_pca_callback()
+
+    def selected_pca(self) -> dict | None:
+        """当前选中行的 pca 值（来自快照；无选中 / 未计算返回 None）。"""
+        selection = self._table.selectionModel()
+        rows = selection.selectedRows() if selection is not None else []
+        if not rows or rows[0].row() >= len(self._last_rows):
+            return None
+        items = dict(self._last_rows[rows[0].row()].get("items") or [])
+        pca = items.get("pca")
+        return pca if isinstance(pca, dict) else None
     def _on_selection_changed(self) -> None:
         """选中行变化：回调选中模型的文件名与块名（无选中传 None）。"""
         if self._select_callback is None:
