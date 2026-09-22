@@ -74,6 +74,7 @@
     </property>
     <addaction name="act_resource_monitor"/>
     <addaction name="act_pca_ball"/>
+    <addaction name="act_edit_pca"/>
    </widget>
    <addaction name="menuFile"/>
    <addaction name="menuView"/>
@@ -107,6 +108,14 @@
    </property>
    <property name="statusTip">
     <string>显示 / 隐藏选中模型的 PCA 主轴（三位球）</string>
+   </property>
+  </action>
+  <action name="act_edit_pca">
+   <property name="text">
+    <string>编辑 PCA</string>
+   </property>
+   <property name="statusTip">
+    <string>数值化修改选中模型的 PCA（改变模型位姿）</string>
    </property>
   </action>
  </widget>

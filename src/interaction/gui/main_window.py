@@ -122,14 +122,18 @@ class MainWindow(QMainWindow):
         # 联动：视口拾取模型 -> 面板选中对应行 + 发起 pca 请求；面板选中行 -> 视口高亮模型
         self._viewport.set_pick_callback(self._on_model_picked)
         self._resource_panel.set_select_callback(self._on_panel_model_selected)
-        self._resource_panel.set_edit_pca_callback(self._on_edit_pca)
 
-        # 三位球（PCA 可视化）：视图菜单勾选开启
+        # 三位球（PCA 可视化）与「编辑 PCA」：视图菜单控制；当前模型块由
+        # 主窗口自跟踪（不依赖资源监控面板是否打开）
         self._pca_ball_enabled = False
         self._pca_cache: dict | None = None
+        self._current_block: str | None = None
         self._act_pca_ball = self.findChild(QAction, "act_pca_ball")
         if self._act_pca_ball is not None:
             self._act_pca_ball.toggled.connect(self._on_toggle_pca_ball)
+        self._act_edit_pca = self.findChild(QAction, "act_edit_pca")
+        if self._act_edit_pca is not None:
+            self._act_edit_pca.triggered.connect(self._on_edit_pca)
 
         # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
@@ -166,39 +170,42 @@ class MainWindow(QMainWindow):
     def _on_panel_model_selected(
         self, filename: str | None, block_name: str | None = None
     ) -> None:
-        """面板选中行变化：视口高亮 + 三位球 pca 请求（若已开启）。"""
+        """面板选中行变化：记录当前块 + 视口高亮 + 三位球 pca 请求（若已开启）。"""
+        if block_name:
+            self._current_block = block_name
         self._viewport.highlight_result(
             filename is not None and filename == self._viewport.current_source()
         )
-        if filename is not None and self._pca_ball_enabled and block_name:
-            self._request_pca(block_name)
+        if filename is not None and self._pca_ball_enabled:
+            self._request_pca()
 
     # ------------------------------------------------------------------
     # 三位球（PCA 可视化）：视图菜单勾选；pca 经 display 信号从内存读取
     # ------------------------------------------------------------------
 
     def _on_toggle_pca_ball(self, checked: bool) -> None:
-        """视图菜单「三位球」勾选：开启绘制 / 移除三位球。"""
+        """视图菜单「三位球」勾选：开启绘制 / 移除三位球（不依赖资源监控面板）。"""
         self._pca_ball_enabled = checked
         if checked:
-            block = self._resource_panel.selected_block()
-            if block:
-                self._request_pca(block)
-            else:
-                self.statusBar().showMessage("三位球：请先导入模型", 3000)
+            self._request_pca()
         else:
             self._viewport.remove_pca_ball()
 
-    def _request_pca(self, block_name: str) -> None:
-        """发起 pca 读取请求（display 信号，非阻塞；结果沿成果通路回传）。"""
+    def _request_pca(self, block_name: str | None = None) -> None:
+        """发起 pca 读取请求（display 信号，非阻塞；结果沿成果通路回传）。
+
+        块名缺省时按主窗口跟踪的当前模型块（默认 stl_models）。
+        """
+        block = block_name or self._current_block or "stl_models"
         if self._ii is not None:
-            self._ii.handle_display(block_name, "pca")
+            self._ii.handle_display(block, "pca")
 
     def _on_edit_pca(self) -> None:
         """编辑 PCA：打开对话框数值化修改，确认后经 model_transform 信号落地。"""
-        pca = self._resource_panel.selected_pca()
+        pca = self._pca_cache
         if not pca:
-            self.statusBar().showMessage("编辑 PCA：请先导入模型（PCA 未计算）", 3000)
+            self._request_pca()
+            self.statusBar().showMessage("编辑 PCA：正在读取 PCA，请稍候再试", 3000)
             return
         dialog = PcaEditDialog(pca, parent=self)
         if dialog.exec() != PcaEditDialog.DialogCode.Accepted:
@@ -207,9 +214,10 @@ class MainWindow(QMainWindow):
         if matrix is None:
             self.statusBar().showMessage("编辑 PCA：目标值非法", 3000)
             return
-        block = self._resource_panel.selected_block() or "stl_models"
         if self._ii is not None:
-            self._ii.handle_model_transform(block, matrix)
+            self._ii.handle_model_transform(
+                self._current_block or "stl_models", matrix
+            )
             self.statusBar().showMessage("PCA 位姿变换应用中…", 3000)
 
     def _draw_pca_ball(self, pca: dict) -> None:
@@ -332,7 +340,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)
             # 三位球开启时自动重读 pca 重绘（位姿落地 / 重新导入后主轴随模型更新）
             if self._pca_ball_enabled:
-                self._request_pca(self._resource_panel.selected_block() or "stl_models")
+                self._request_pca()
             # 位姿已落地进顶点，恢复相机交互样式（拖拽预览结束）
             return
         except Exception as exc:  # noqa: BLE001
