@@ -4,77 +4,86 @@
 确认后由 pca_lib.pca_to_transform 推导 4x4 位姿变换矩阵，经
 model_transform 信号（交互层 -> 业务层 -> 服务层）写回动态内存。
 
-输入约定（合成目标 PCA）：
-- 质心 xyz：模型目标质心（平移）；
-- 旋转 rx/ry/rz（度）：当前主轴系绕世界轴的旋转（合成目标主轴基 A'）；
-- 缩放 sx/sy/sz：沿（旋转后）主轴的长度比例（σ，默认 1 = 不缩放）。
+- 界面布局来自同目录 `pca_edit_dialog.ui`（运行时经 QUiLoader 加载，
+  与主窗口同款 base-instance 模式）
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PySide6.QtWidgets import (
-    QComboBox,
-    QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
-    QFormLayout,
-    QVBoxLayout,
-    QWidget,
-)
+from PySide6.QtCore import QFile
+from PySide6.QtUiTools import QUiLoader
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QDoubleSpinBox
+
+# .ui 文件位置（与模块同目录）
+_UI_PATH = Path(__file__).resolve().parent / "pca_edit_dialog.ui"
+
+
+class _UiLoader(QUiLoader):
+    """自定义 QUiLoader：将顶层 QDialog 创建为给定的 base_instance。
+
+    使运行时加载的 .ui 界面直接落入 PcaEditDialog 实例
+    （与 main_window 的 QMainWindow 模式一致）。
+    """
+
+    def __init__(self, base_instance: QDialog) -> None:
+        super().__init__()
+        self._base = base_instance
+
+    def createWidget(self, class_name: str, parent: Any = None, name: str = "") -> Any:
+        # 顶层控件（.ui 的 <class> 为 QDialog）创建为 base_instance；其余正常创建
+        if class_name == "QDialog":
+            return self._base
+        return super().createWidget(class_name, parent, name)
 
 
 class PcaEditDialog(QDialog):
     """PCA 编辑对话框：数值化修改质心 / 主轴方向 / 主轴缩放。"""
 
-    def __init__(self, pca: dict, parent: QWidget | None = None) -> None:
+    def __init__(self, pca: Any, parent: Any | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("编辑 PCA（改变模型位姿）")
         self._pca = pca if isinstance(pca, dict) else {}
         self._axes = np.asarray(
             self._pca.get("axes") or np.eye(3), dtype=np.float64
         )
         self._values = list(self._pca.get("values") or [1.0, 1.0, 1.0])
 
-        form = QFormLayout()
+        self._load_ui()
+
         self._center_spins = [
-            self._add_spin(form, f"质心 {axis}", -1e6, 1e6,
-                           float(self._pca.get("center", [0, 0, 0])[i]))
-            for i, axis in enumerate(("X", "Y", "Z"))
+            self.findChild(QDoubleSpinBox, f"centerSpin{a}") for a in "XYZ"
         ]
         self._rot_spins = [
-            self._add_spin(form, f"主轴旋转 {axis}（度）", -360, 360, 0.0)
-            for axis in ("X", "Y", "Z")
+            self.findChild(QDoubleSpinBox, f"rotSpin{a}") for a in "XYZ"
         ]
         self._scale_spins = [
-            self._add_spin(form, f"主轴缩放 {axis}", 0.01, 100.0, 1.0, 2)
-            for axis in ("X", "Y", "Z")
+            self.findChild(QDoubleSpinBox, f"scaleSpin{a}") for a in "XYZ"
         ]
+        # 预填当前质心
+        center = self._pca.get("center") or [0.0, 0.0, 0.0]
+        for spin, value in zip(self._center_spins, center):
+            spin.setValue(float(value))
 
-        buttons = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        buttons.accepted.connect(self.accept)
-        buttons.rejected.connect(self.reject)
+        buttons = self.findChild(QDialogButtonBox, "buttonBox")
+        if buttons is not None:
+            buttons.accepted.connect(self.accept)
+            buttons.rejected.connect(self.reject)
 
-        layout = QVBoxLayout(self)
-        layout.addLayout(form)
-        layout.addWidget(buttons)
-
-    @staticmethod
-    def _add_spin(
-        form: QFormLayout, label: str, lo: float, hi: float,
-        value: float, decimals: int = 3,
-    ) -> QDoubleSpinBox:
-        """向表单添加一个数值输入框。"""
-        spin = QDoubleSpinBox()
-        spin.setRange(lo, hi)
-        spin.setDecimals(decimals)
-        spin.setValue(value)
-        form.addRow(label, spin)
-        return spin
+    def _load_ui(self) -> None:
+        """从 .ui 文件加载界面到当前实例。"""
+        loader = _UiLoader(self)
+        file = QFile(str(_UI_PATH))
+        if not file.open(QFile.OpenModeFlag.ReadOnly):
+            raise RuntimeError(f"无法打开 UI 文件: {_UI_PATH}")
+        try:
+            loaded = loader.load(file)
+            if loaded is not self:
+                raise RuntimeError(f"加载 UI 文件失败（未落入当前实例）: {_UI_PATH}")
+        finally:
+            file.close()
 
     # ------------------------------------------------------------------
     # 结果

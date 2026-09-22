@@ -1,6 +1,7 @@
 """日志面板 (LogPanel)。
 
 将层外日志服务的输出显示在 GUI 中（一份日志看全局）：
+- 界面布局来自同目录 `log_panel.ui`（运行时经 QUiLoader 加载）
 - 通过 LoggingService.add_sink 挂接
 - Qt 信号 / 槽保证跨线程安全（日志可能来自任意线程）
 
@@ -10,13 +11,18 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Signal, Slot
-from PySide6.QtWidgets import QPlainTextEdit
+from PySide6.QtCore import QFile, Signal, Slot
+from PySide6.QtUiTools import QUiLoader
+from PySide6.QtWidgets import QPlainTextEdit, QWidget
+
+# .ui 文件位置（与模块同目录）
+_UI_PATH = Path(__file__).resolve().parent / "log_panel.ui"
 
 
-class LogPanel(QPlainTextEdit):
+class LogPanel(QWidget):
     """日志面板：显示全局日志。"""
 
     # 跨线程追加信号（任意线程可 emit，GUI 线程槽执行）
@@ -29,19 +35,40 @@ class LogPanel(QPlainTextEdit):
         max_blocks: int = 5000,
     ) -> None:
         super().__init__(parent)
-        self.setReadOnly(True)
-        self.setMaximumBlockCount(max_blocks)
-        self.setPlaceholderText("（日志服务输出将显示在此处）")
+        self._load_ui()
+
+        self._view = self.findChild(QPlainTextEdit, "logView")
+        if self._view is None:
+            raise RuntimeError(f"UI 文件缺少控件: logView（{_UI_PATH.name}）")
+        self._view.setReadOnly(True)
+        self._view.setMaximumBlockCount(max_blocks)
+        self._view.setPlaceholderText("（日志服务输出将显示在此处）")
+
         self._log_service = log_service
         self._append.connect(self._on_append_text)
         if log_service is not None:
             log_service.add_sink(self._append.emit)
 
+    def _load_ui(self) -> None:
+        """从 .ui 文件加载界面，作为本控件的子布局。"""
+        loader = QUiLoader()
+        file = QFile(str(_UI_PATH))
+        if not file.open(QFile.OpenModeFlag.ReadOnly):
+            raise RuntimeError(f"无法打开 UI 文件: {_UI_PATH}")
+        try:
+            loaded = loader.load(file, self)
+            if loaded is None:
+                raise RuntimeError(f"加载 UI 文件失败: {_UI_PATH}")
+        finally:
+            file.close()
+
     @Slot(str)
     def _on_append_text(self, text: str) -> None:
         """GUI 线程内追加日志文本。"""
-        self.appendPlainText(text)
+        if self._view is not None:
+            self._view.appendPlainText(text)
 
     def clear_log(self) -> None:
         """清空日志面板。"""
-        self.clear()
+        if self._view is not None:
+            self._view.clear()
