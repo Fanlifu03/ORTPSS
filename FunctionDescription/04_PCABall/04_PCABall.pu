@@ -1,11 +1,11 @@
 @startuml PCABallDesign
-' 功能四：三位球（PCA 可视化 + PCA 编辑改位姿）数据流图（与 04_PCABall.md 对应）
+' 功能四：三维球（PCA 可视化 + PCA 编辑改位姿）数据流图（与 04_PCABall.md 对应）
 ' 以 OverallArchitecture.pu 为基础改编：V = PCA 可视化链路（已实现），
 ' P = PCA 编辑改位姿链路（简化：GUI 推导 T + 复用已归档的 model_transform 管道）。
 !theme plain
 
 ' ===================== 全局样式（与总体架构图一致） =====================
-title 功能四：三位球 — PCA 可视化 + PCA 编辑改位姿（基于总体架构图简化）
+title 功能四：三维球 — PCA 可视化 + PCA 编辑改位姿（基于总体架构图简化）
 skinparam componentStyle rectangle
 skinparam packageStyle rectangle
 skinparam shadowing false
@@ -26,7 +26,7 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
     }
     package "GUI (PySide6)" as pres_gui #FCE4D6 {
         component "主窗口\nMainWindow\npca dict 识别 / 绘制触发" as GUI_Window
-        component "三位球\npca_ball\n(质心球+三主轴箭头，等长)" as BALL
+        component "三维球\npca_ball\n(质心球+三主轴箭头，等长)" as BALL
         component "3D 视口\nViewportWidget" as GUI_Viewport
         component "PCA 编辑对话框\nPcaEditDialog(新增)\n质心xyz+欧拉角+缩放" as DIALOG
     }
@@ -76,7 +76,7 @@ GUI_Window ..> Scheduler_Compute : V2-V4. 经业务层转发\n_handle_display ->
 Svc_Display --> Core_Thread : V5. 提交读取任务（许可校验）
 Core_Thread ..> Compute_DynBlock : V6. block.get("pca")
 Svc_Display ..> GUI_Window : V7. pca dict 回传（成果通路 -> Qt 信号）
-GUI_Window --> BALL : V8. 绘制三位球\npv.Sphere 质心球 + pv.Arrow 主轴x3\nadd_mesh(name="pca_ball_*")
+GUI_Window --> BALL : V8. 绘制三维球\npv.Sphere 质心球 + pv.Arrow 主轴x3\nadd_mesh(name="pca_ball_*")
 
 ' ===================== PCA 编辑改位姿链路 P（简化：复用 model_transform 管道） =====================
 ' --- P1-P2 编辑对话框（GUI 线程，数值输入 + 推导 T） ---
@@ -94,10 +94,10 @@ Core_Compute --> Svc_Transform : P7. 委托（run_oneshot）
 Svc_Transform --> Core_Thread : P8. 提交单任务（许可校验）\nget mesh -> apply_transform(T)
 Core_Thread --> Compute_DynBlock : P9. set（版本自增）\n重算 PCA（复用 pca_lib）应≈目标
 
-' --- P10 重渲染 + 三位球刷新 ---
+' --- P10 重渲染 + 三维球刷新 ---
 Svc_Transform --> Svc_Display : P10. display_async 重渲染
 Svc_Display ..> GUI_Window : pca dict 回传（成果通路）
-GUI_Window --> BALL : 三位球按新 pca 重绘
+GUI_Window --> BALL : 三维球按新 pca 重绘
 
 ' ===================== 辅助关系（虚线） =====================
 DynMem_Manager ..> Core_Thread : 许可（读写前置校验）

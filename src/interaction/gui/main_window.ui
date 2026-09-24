@@ -73,6 +73,12 @@
      <string>视图(&amp;V)</string>
     </property>
     <addaction name="act_resource_monitor"/>
+    <addaction name="menuPcaBall"/>
+   </widget>
+   <widget class="QMenu" name="menuPcaBall">
+    <property name="title">
+     <string>三维球（PCA）</string>
+    </property>
     <addaction name="act_pca_ball"/>
     <addaction name="act_edit_pca"/>
    </widget>
@@ -104,10 +110,10 @@
     <bool>true</bool>
    </property>
    <property name="text">
-    <string>三位球（PCA）</string>
+    <string>显示三维球</string>
    </property>
    <property name="statusTip">
-    <string>显示 / 隐藏选中模型的 PCA 主轴（三位球）</string>
+    <string>显示 / 隐藏选中模型的 PCA 主轴（三维球）</string>
    </property>
   </action>
   <action name="act_edit_pca">

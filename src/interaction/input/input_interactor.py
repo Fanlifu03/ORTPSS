@@ -149,7 +149,7 @@ class InputInteractor:
         """显示取数请求（低频直通，离散动作）。
 
         业务层转发服务调度器，服务层从动态内存读取后沿成果通路回传
-        （如三位球功能读取 pca 标签）。
+        （如三维球功能读取 pca 标签）。
         """
         signal = {
             "task_id": f"display_{path}_{time.monotonic_ns()}",

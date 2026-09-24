@@ -71,7 +71,7 @@ package "核心层 (Core)" as core #E9F7EF {
     package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
         package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
             component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
-            component "动态内存块\nDynamicMemoryBlock\n(stl_models)" as Compute_DynBlock
+            component "动态内存块\nDynamicMemoryBlock\n(stl_文件名 块\n每文件独立/多模型共存)" as Compute_DynBlock
         }
         component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
     }
@@ -89,7 +89,7 @@ Scheduler_In --> Scheduler_Mod : 5. 信号分发
 Scheduler_Mod --> Scheduler_Compute : 6. stl_import 转交\n（file_open 处理器）
 Scheduler_Compute --> Core_Compute : 7. 信号（校验调度授权）
 Core_Compute --> Core_Signal : 8. 任务化分配 receive_task
-Core_Signal --> DynMem_Manager : 9. 建块 stl_models
+Core_Signal --> DynMem_Manager : 9. 按文件名建块\n(stl_文件名，每文件独立)
 Core_Compute --> Svc_StlImport : 10. 委托解析
 
 ' --- 11-14 ortpss-svc 线程池 ---

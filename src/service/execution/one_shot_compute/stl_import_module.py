@@ -23,9 +23,17 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 from collections.abc import Callable
 from typing import Any
+
+
+def block_name_for(path: str) -> str:
+    """由模型文件路径推导动态内存块名（每个导入文件一个独立块）。"""
+    stem = os.path.splitext(os.path.basename(path))[0]
+    sanitized = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "_", stem) or "model"
+    return f"stl_{sanitized}"
 
 
 class StlImportModule:
@@ -161,6 +169,7 @@ class StlImportModule:
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
         mesh.metadata["source"] = os.path.basename(path)  # 模型身份（视口拾取 <-> 面板联动）
+        mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
         block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
         block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
         block.set("mesh", mesh)

@@ -29,13 +29,16 @@ class ViewportWidget(QWidget):
         self._vi = viewport_interaction
         self._interactor: Any | None = None
         self._lock = threading.RLock()
-        self._result_actor: Any | None = None   # 当前成果模型 actor
-        self._current_source: str | None = None  # 当前模型身份（source 文件名）
+        self._models: dict[str, dict] = {}      # 模型注册表：source -> {actor, block, mesh}
+        self._result_actor: Any | None = None   # 最近一次添加的模型 actor（尺度兜底）
+        self._current_source: str | None = None  # 最近一次添加的模型身份（source 文件名）
+        self._selected_source: str | None = None  # 当前选中模型（包围盒高亮归属）
+        self._selected_block: str | None = None   # 当前选中模型所属块
         self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
-        self._pca_ball_actors: list = []         # 三位球 actors（质心球 + 主轴箭头）
+        self._pca_ball_actors: list = []         # 三维球 actors（质心球 + 主轴箭头）
         self._origin_actors: list = []           # 原点标志 actors（XYZ 轴线 + 原点球）
         self._picking_enabled = False            # mesh 拾取是否已启用
-        self._pick_callback: Callable[[str], None] | None = None  # 拾取回调（视口 -> 面板联动）
+        self._pick_callback: Callable[[str, str | None], None] | None = None  # 拾取回调（source, block）
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -46,7 +49,7 @@ class ViewportWidget(QWidget):
 
         # 实时渲染：创建 pyvistaqt QtInteractor（OpenGL 实时视口，可交互）
         try:
-            from pyvistaqt import QtInteractor  # noqa: PLC0415
+            from pyvistaqt import QtInteractor
 
             self._interactor = QtInteractor(self)
             layout.removeWidget(self._placeholder)
@@ -107,7 +110,10 @@ class ViewportWidget(QWidget):
         无模型时按单位尺度显示。
         """
         with self._lock:
-            plotter, actor = self._interactor, self._result_actor
+            plotter = self._interactor
+            actors = [meta.get("actor") for meta in self._models.values()]
+            if not actors and self._result_actor is not None:
+                actors = [self._result_actor]
         if plotter is None:
             return
         try:
@@ -121,15 +127,23 @@ class ViewportWidget(QWidget):
                     pass
             self._origin_actors = []
 
+            # 尺度取全部在册模型包围盒对角线的最大值（多模型共存时不被单个模型缩小）
             diag = 1.0
-            if actor is not None:
+            for actor in actors:
+                if actor is None:
+                    continue
                 try:
                     b = actor.GetBounds()
-                    diag = float(
-                        np.linalg.norm([b[1] - b[0], b[3] - b[2], b[5] - b[4]])
+                    diag = max(
+                        diag,
+                        float(
+                            np.linalg.norm(
+                                [b[1] - b[0], b[3] - b[2], b[5] - b[4]]
+                            )
+                        ),
                     )
                 except Exception:  # noqa: BLE001 — actor 状态异常
-                    diag = 1.0
+                    continue
             L = 0.3 * diag if diag > 1e-9 else 1.0
 
             origin = np.zeros(3)
@@ -158,10 +172,18 @@ class ViewportWidget(QWidget):
     # 场景操作（代理到 QtInteractor）
     # ------------------------------------------------------------------
 
-    def add_mesh(self, mesh: Any, source: str | None = None, **kwargs: Any) -> Any | None:
-        """向场景添加网格。
+    def add_mesh(
+        self,
+        mesh: Any,
+        source: str | None = None,
+        block: str | None = None,
+        **kwargs: Any,
+    ) -> Any | None:
+        """向场景添加网格（多模型共存：异 source 并存，同 source 覆盖注册）。
 
-        source：模型身份（source 文件名），用于视口拾取 <-> 面板选中联动。
+        source：模型身份（source 文件名），用于视口拾取 <-> 面板选中联动；
+        block：模型所属动态内存块（拾取联动 pca / 编辑请求定位）。
+        同名 actor 的替换由调用方经 kwargs 的 name 控制（按块命名即可原地更新）。
         """
         with self._lock:
             plotter = self._interactor
@@ -171,6 +193,8 @@ class ViewportWidget(QWidget):
         with self._lock:
             self._result_actor = actor
             self._current_source = source
+            if source is not None:
+                self._models[source] = {"actor": actor, "block": block, "mesh": mesh}
         self._ensure_origin_marker()  # 场景变化后保持原点常显（按尺度重绘）
         self._enable_mesh_picking()
         return actor
@@ -194,51 +218,73 @@ class ViewportWidget(QWidget):
             pass
 
     def _on_picked(self, picked_mesh: Any) -> None:
-        """视口拾取到模型：回调当前模型身份（面板选中对应行）。"""
+        """视口拾取到模型：按注册表定位（source, block）回调（面板选中对应行）。"""
         with self._lock:
-            source, callback = self._current_source, self._pick_callback
+            callback = self._pick_callback
+            source = block = None
+            for name, meta in self._models.items():
+                if meta.get("mesh") is picked_mesh:
+                    source, block = name, meta.get("block")
+                    break
+            if source is None:  # 兜底：最近一次添加的模型
+                source = self._current_source
+                meta = self._models.get(source) if source is not None else None
+                block = meta.get("block") if meta else None
         if source is not None and callback is not None:
-            callback(source)
+            callback(source, block)
 
-    def set_pick_callback(self, callback: Callable[[str], None] | None) -> None:
-        """设置拾取回调（视口选中模型 -> 面板联动）。"""
+    def set_pick_callback(
+        self, callback: Callable[[str, str | None], None] | None
+    ) -> None:
+        """设置拾取回调（视口选中模型 -> 面板联动；参数 source, block）。"""
         with self._lock:
             self._pick_callback = callback
 
-    def highlight_result(self, on: bool) -> None:
-        """高亮 / 取消高亮当前成果模型（面板选中 -> 视口联动）。
-
-        高亮方式：显示模型包围盒线框（模型本身不变色）；取消时移除包围盒。
-        """
+    def set_selected_model(self, source: str | None) -> None:
+        """选中模型：显示其包围盒线框（多模型间互斥高亮）；None 取消高亮。"""
         with self._lock:
-            actor = self._result_actor
+            self._selected_source = source
+            meta = self._models.get(source) if source is not None else None
+            actor = meta.get("actor") if meta else None
+            self._selected_block = meta.get("block") if meta else None
             plotter = self._interactor
-        if actor is None or plotter is None:
+        self._show_bbox(plotter, actor)
+
+    def model_block(self, source: str | None) -> str | None:
+        """模型所属动态内存块名（未注册 / source 为 None 返回 None）。"""
+        with self._lock:
+            meta = self._models.get(source) if source is not None else None
+            return meta.get("block") if meta else None
+
+    def highlight_result(self, on: bool) -> None:
+        """高亮 / 取消高亮当前选中模型（兼容入口，等价 set_selected_model）。"""
+        with self._lock:
+            source = self._selected_source if on else None
+        self.set_selected_model(source)
+
+    def _show_bbox(self, plotter: Any, actor: Any) -> None:
+        """显示模型包围盒线框（橙色，模型本身不变色）；actor 为 None 时移除。"""
+        if plotter is None:
             return
         try:
-            if on:
-                if self._bbox_actor is not None:
-                    try:
-                        plotter.remove_actor(self._bbox_actor)
-                    except Exception:  # noqa: BLE001 — 已移除
-                        pass
-                import pyvista as pv
+            if self._bbox_actor is not None:
+                try:
+                    plotter.remove_actor(self._bbox_actor)
+                except Exception:  # noqa: BLE001 — 已移除
+                    pass
+                self._bbox_actor = None
+            if actor is None:
+                return
+            import pyvista as pv
 
-                box = pv.Box(actor.GetBounds())
-                self._bbox_actor = plotter.add_mesh(
-                    box,
-                    style="wireframe",
-                    color=(1.0, 0.45, 0.0),
-                    line_width=2,
-                    name="result_bbox",
-                )
-            else:
-                if self._bbox_actor is not None:
-                    try:
-                        plotter.remove_actor(self._bbox_actor)
-                    except Exception:  # noqa: BLE001 — 已移除
-                        pass
-                    self._bbox_actor = None
+            box = pv.Box(actor.GetBounds())
+            self._bbox_actor = plotter.add_mesh(
+                box,
+                style="wireframe",
+                color=(1.0, 0.45, 0.0),
+                line_width=2,
+                name="selected_bbox",
+            )
         except Exception:  # noqa: BLE001 — actor 已被移除等
             pass
 
@@ -286,13 +332,20 @@ class ViewportWidget(QWidget):
             return None
 
     # ------------------------------------------------------------------
-    # 三位球（PCA 可视化：质心球 + 三主轴箭头）
+    # 三维球（PCA 可视化：质心球 + 三主轴箭头）
     # ------------------------------------------------------------------
 
     def draw_pca_ball(self, pca: dict) -> None:
-        """绘制三位球：质心球 + 三主轴箭头（长度 ∝ 各轴方差，RGB 区分主次轴）。"""
+        """绘制三维球：质心球 + 三主轴箭头（长度 ∝ 各轴方差，RGB 区分主次轴）。
+
+        尺度基准：当前选中模型（未选中时退回最近添加的模型）。
+        """
         with self._lock:
-            plotter, actor = self._interactor, self._result_actor
+            plotter = self._interactor
+            sel = self._models.get(self._selected_source) if self._selected_source else None
+            actor = sel.get("actor") if sel else None
+            if actor is None:
+                actor = self._result_actor
         if plotter is None:
             return
         self.remove_pca_ball()
@@ -345,7 +398,7 @@ class ViewportWidget(QWidget):
                 self._pca_ball_actors = []
 
     def remove_pca_ball(self) -> None:
-        """移除三位球 actor（勾选关闭 / 模型切换时）。"""
+        """移除三维球 actor（勾选关闭 / 模型切换时）。"""
         with self._lock:
             plotter, actors = self._interactor, self._pca_ball_actors
             self._pca_ball_actors = []

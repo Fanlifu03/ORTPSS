@@ -15,12 +15,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QFile, Signal
+from PySide6.QtCore import QFile, Qt, Signal
 from PySide6.QtGui import QAction
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
     QDockWidget,
     QMainWindow,
+    QMenu,
     QVBoxLayout,
     QWidget,
 )
@@ -123,8 +124,9 @@ class MainWindow(QMainWindow):
         self._viewport.set_pick_callback(self._on_model_picked)
         self._resource_panel.set_select_callback(self._on_panel_model_selected)
 
-        # 三位球（PCA 可视化）与「编辑 PCA」：视图菜单控制；当前模型块由
-        # 主窗口自跟踪（不依赖资源监控面板是否打开）
+        # 三维球（PCA 可视化）与「编辑 PCA」：视图菜单控制；当前模型块由
+        # 主窗口自跟踪（不依赖资源监控面板是否打开）。「编辑 PCA」属于
+        # 三维球功能——仅三维球开启时可用。
         self._pca_ball_enabled = False
         self._pca_cache: dict | None = None
         self._current_block: str | None = None
@@ -134,6 +136,12 @@ class MainWindow(QMainWindow):
         self._act_edit_pca = self.findChild(QAction, "act_edit_pca")
         if self._act_edit_pca is not None:
             self._act_edit_pca.triggered.connect(self._on_edit_pca)
+            self._act_edit_pca.setEnabled(False)  # 随三维球开启而可用
+        # QUiLoader 不自动挂子菜单：显式把三维球子菜单挂进视图菜单
+        menu_view = self.findChild(QMenu, "menuView")
+        menu_pca = self.findChild(QMenu, "menuPcaBall")
+        if menu_view is not None and menu_pca is not None:
+            menu_view.addMenu(menu_pca)
 
         # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
@@ -161,31 +169,44 @@ class MainWindow(QMainWindow):
     # 联动：视口拾取 <-> 面板选中（身份 = source 文件名）
     # ------------------------------------------------------------------
 
-    def _on_model_picked(self, source: str) -> None:
-        """3D 视口拾取模型：面板选中对应行 + 视口高亮反馈。"""
-        if self._resource_panel.select_model_by_name(source):
-            self.statusBar().showMessage(f"已选中模型: {source}", 2000)
-        self._viewport.highlight_result(True)
+    def _on_model_picked(self, source: str, block: str | None = None) -> None:
+        """3D 视口拾取模型：统一选中入口（面板行同步 + 包围盒 + 三维球跟随）。"""
+        self._set_selection(source, block)
+        self.statusBar().showMessage(f"已选中模型: {source}", 2000)
 
     def _on_panel_model_selected(
         self, filename: str | None, block_name: str | None = None
     ) -> None:
-        """面板选中行变化：记录当前块 + 视口高亮 + 三位球 pca 请求（若已开启）。"""
-        if block_name:
-            self._current_block = block_name
-        self._viewport.highlight_result(
-            filename is not None and filename == self._viewport.current_source()
-        )
-        if filename is not None and self._pca_ball_enabled:
+        """面板选中行变化：统一选中入口（视口包围盒 + 当前块 + 三维球跟随）。"""
+        self._set_selection(filename, block_name)
+
+    def _set_selection(self, source: str | None, block: str | None = None) -> None:
+        """统一选中入口：视口包围盒高亮 + 面板行同步 + 当前块跟踪 + 三维球跟随。
+
+        3D 视口可同时存在多个模型（每个导入文件独立渲染、独立内存块），
+        「选中」决定包围盒归属与三维球 / 编辑 PCA 的目标块。面板行已处于
+        选中态时跳过重选，避免视口 <-> 面板联动回调往复。
+        """
+        if block:
+            self._current_block = block
+        self._viewport.set_selected_model(source)
+        if source is not None and self._resource_panel.selected_filename() != source:
+            self._resource_panel.select_model_by_name(source)
+        if source is not None and self._pca_ball_enabled:
             self._request_pca()
 
     # ------------------------------------------------------------------
-    # 三位球（PCA 可视化）：视图菜单勾选；pca 经 display 信号从内存读取
+    # 三维球（PCA 可视化）：视图菜单勾选；pca 经 display 信号从内存读取
     # ------------------------------------------------------------------
 
     def _on_toggle_pca_ball(self, checked: bool) -> None:
-        """视图菜单「三位球」勾选：开启绘制 / 移除三位球（不依赖资源监控面板）。"""
+        """视图菜单「三维球」勾选：开启绘制 / 移除三维球（不依赖资源监控面板）。
+
+        「编辑 PCA」属于三维球功能，随勾选启用 / 置灰。
+        """
         self._pca_ball_enabled = checked
+        if self._act_edit_pca is not None:
+            self._act_edit_pca.setEnabled(checked)
         if checked:
             self._request_pca()
         else:
@@ -194,9 +215,12 @@ class MainWindow(QMainWindow):
     def _request_pca(self, block_name: str | None = None) -> None:
         """发起 pca 读取请求（display 信号，非阻塞；结果沿成果通路回传）。
 
-        块名缺省时按主窗口跟踪的当前模型块（默认 stl_models）。
+        块名缺省时按主窗口跟踪的当前模型块；未选中模型时不发请求。
         """
-        block = block_name or self._current_block or "stl_models"
+        block = block_name or self._current_block
+        if block is None:
+            self.statusBar().showMessage("请先导入模型", 3000)
+            return
         if self._ii is not None:
             self._ii.handle_display(block, "pca")
 
@@ -207,6 +231,10 @@ class MainWindow(QMainWindow):
             self._request_pca()
             self.statusBar().showMessage("编辑 PCA：正在读取 PCA，请稍候再试", 3000)
             return
+        block = self._current_block
+        if block is None:
+            self.statusBar().showMessage("编辑 PCA：请先选择模型", 3000)
+            return
         dialog = PcaEditDialog(pca, parent=self)
         if dialog.exec() != PcaEditDialog.DialogCode.Accepted:
             return
@@ -215,15 +243,13 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("编辑 PCA：目标值非法", 3000)
             return
         if self._ii is not None:
-            self._ii.handle_model_transform(
-                self._current_block or "stl_models", matrix
-            )
+            self._ii.handle_model_transform(block, matrix)
             self.statusBar().showMessage("PCA 位姿变换应用中…", 3000)
 
     def _draw_pca_ball(self, pca: dict) -> None:
-        """依据 pca（质心 / 主轴 / 方差）绘制三位球。"""
+        """依据 pca（质心 / 主轴 / 方差）绘制三维球。"""
         self._viewport.draw_pca_ball(pca)
-        self.statusBar().showMessage("三位球已更新", 2000)
+        self.statusBar().showMessage("三维球已更新", 2000)
 
     @property
     def resource_panel(self) -> ResourceMonitorPanel | None:
@@ -285,10 +311,12 @@ class MainWindow(QMainWindow):
         服务层以 trimesh 解析并存储 STL 模型，此处兼容两种网格：
         - pyvista DataSet：直接渲染；
         - trimesh.Trimesh：转换为 pyvista PolyData 后渲染。
+        多模型共存：按块命名 actor（同文件重导入原地替换，异文件并存），
+        mesh.metadata 携带 source / block（联动身份）。
         资源监控快照（list[dict]）转发给资源监控面板；
-        pca dict（三位球 display 信号回传）缓存并绘制三位球。
+        pca dict（三维球 display 信号回传）缓存并绘制三维球。
         """
-        # pca dict（三位球 display 信号回传）→ 缓存 + 绘制三位球
+        # pca dict（三维球 display 信号回传）→ 缓存 + 绘制三维球
         if (
             isinstance(content, dict)
             and "axes" in content
@@ -317,6 +345,7 @@ class MainWindow(QMainWindow):
                 return
             render_mesh = content
             render_source = None
+            render_block = None
             if not isinstance(content, pv.DataSet):
                 # trimesh 网格 -> pyvista PolyData（面片需带顶点数前缀）
                 import trimesh
@@ -325,6 +354,7 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage(f"成果: {content}", 3000)
                     return
                 render_source = content.metadata.get("source")  # 模型身份（联动）
+                render_block = content.metadata.get("block")  # 所属块（pca / 编辑定位）
                 faces = np.hstack(
                     [
                         np.full((len(content.faces), 1), 3, dtype=np.int64),
@@ -332,16 +362,18 @@ class MainWindow(QMainWindow):
                     ]
                 )
                 render_mesh = pv.PolyData(content.vertices, faces.ravel())
-            # reset_camera=True：自动重置相机，确保模型进入视野
+            # 按块命名 actor：同文件重导入原地替换，不同文件多模型并存
             self._viewport.add_mesh(
-                render_mesh, source=render_source, name="result", reset_camera=True
+                render_mesh,
+                source=render_source,
+                block=render_block,
+                name=f"model_{render_block}" if render_block else "result",
+                reset_camera=True,
             )
             self._viewport.render()
+            # 新导入模型自动成为当前选中（先选择再显示的默认归属）
+            self._set_selection(render_source, render_block)
             self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)
-            # 三位球开启时自动重读 pca 重绘（位姿落地 / 重新导入后主轴随模型更新）
-            if self._pca_ball_enabled:
-                self._request_pca()
-            # 位姿已落地进顶点，恢复相机交互样式（拖拽预览结束）
             return
         except Exception as exc:  # noqa: BLE001
             self._log_exception("渲染成果失败", exc)

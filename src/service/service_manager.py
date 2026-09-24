@@ -28,7 +28,7 @@ from typing import Any
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
 from .execution.one_shot_compute.model_transform_module import ModelTransformModule
-from .execution.one_shot_compute.stl_import_module import StlImportModule
+from .execution.one_shot_compute.stl_import_module import StlImportModule, block_name_for
 from .execution.simulation_step import SimulationStep
 from .execution.thread_processor import ThreadProcessor
 from .memory_access.display_module import DisplayModule
@@ -301,26 +301,28 @@ class ServiceManager:
         )
 
     def _handle_stl_import(
-        self, task_id: str, path: str, block_name: str = "stl_models"
+        self, task_id: str, path: str, block_name: str | None = None
     ) -> None:
         """导入 STL：分配（任务化）+ 调度解析作业（执行模块）。
 
         块分配由服务管理器经外部动态内存管理器任务化下发
         （receive_task：登记任务 + 同步建块，分配完成有状态可查）；
+        每个导入文件使用独立块（按文件名推导），支持多模型共存；
         解析 / 写入 / 显示回传由 STL 导入模块在计算模块
         （线程处理器）上异步执行，处理结果直接落地动态内存（经许可）。
         """
+        block = block_name or block_name_for(path)
         ext = self._memory_manager.external if self._memory_manager is not None else None
-        if ext is None or not ext.receive_task(task_id, block_name):
+        if ext is None or not ext.receive_task(task_id, block):
             self._report_error(
-                task_id, RuntimeError(f"allocate failed: {block_name}")
+                task_id, RuntimeError(f"allocate failed: {block}")
             )
             return
         self._stl_import.run(
             self._requester,
             task_id,
             path,
-            block_name=block_name,
+            block_name=block,
             on_progress=self._report_progress,
             on_error=self._report_error,
         )

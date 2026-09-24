@@ -37,7 +37,7 @@ package "服务层 (Service)" as svc #FFF2CC {
 package "核心层 (Core)" as core #E9F7EF {
     package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
         package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
-            component "动态内存块\nDynamicMemoryBlock\n(stl_models.mesh)" as Compute_DynBlock
+            component "动态内存块\nDynamicMemoryBlock\n(stl_文件名.mesh\n每文件独立/多模型共存)" as Compute_DynBlock
             component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
         }
     }

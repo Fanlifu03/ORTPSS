@@ -18,6 +18,7 @@ if _SRC not in sys.path:
     sys.path.insert(0, _SRC)
 
 from main import build_app_context
+from service.execution.one_shot_compute.stl_import_module import block_name_for
 
 STL = os.path.join(_REPO_ROOT, "model", "mm.stl")
 
@@ -26,20 +27,22 @@ def main() -> int:
     ctx = build_app_context()
 
     # 模拟业务层 file_open 处理器：经服务调度器下发 STL 任务
+    # 块名按文件名推导（每个导入文件独立块，多模型共存）
+    expect_block = block_name_for(STL)
     task_id = f"open_{STL}"
     ok = ctx.biz.service_scheduler.send_signal(task_id, "stl_import", path=STL)
-    print(f"[1] send_signal -> {ok}")
+    print(f"[1] send_signal -> {ok}（期望块名: {expect_block}）")
 
     # 等待异步任务完成（解析 + 写入 + 显示回传）
     deadline = time.time() + 15.0
     block = None
     while time.time() < deadline:
-        block = ctx.mm.dynamic_memory.get_block("stl_models")
+        block = ctx.mm.dynamic_memory.get_block(expect_block)
         if block is not None and block.contains("mesh"):
             break
         time.sleep(0.1)
     else:
-        print("[FAIL] 15s 内未在动态内存中看到 stl_models.mesh")
+        print(f"[FAIL] 15s 内未在动态内存中看到 {expect_block}.mesh")
         print("       blocks:", ctx.mm.dynamic_memory.block_names())
         return 1
 
@@ -48,6 +51,10 @@ def main() -> int:
     print(f"[3] mesh 已写入内存: type={type(mesh).__name__}")
     if mesh is not None:
         print(f"    vertices={len(mesh.vertices)}, faces={len(mesh.faces)}")
+        print(
+            f"    metadata: source={mesh.metadata.get('source')}, "
+            f"block={mesh.metadata.get('block')}"
+        )
     print(f"[4] 块版本号 version={block.version}（每次写入自增）")
 
     status = ctx.svc.task_status(task_id)
