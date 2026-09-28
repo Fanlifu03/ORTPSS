@@ -7,6 +7,7 @@
 ```
 ORTPSS/
 ├── .gitignore                    # Git 忽略规则
+├── LICENSE                       # GPL-3.0 许可证全文
 ├── README.md                     # 项目说明
 ├── OverallArchitecture/          # 总体架构设计
 │   ├── OverallArchitecture.pu    # 总体架构图（PlantUML 源文件）
@@ -155,4 +156,8 @@ conda env remove -n robot_sim
 
 ## 许可证
 
-暂未指定。
+本项目以 **GPL-3.0** 协议开源发布，许可证全文见 [LICENSE](LICENSE)。
+
+Copyright (C) 2026 樊力福 (Fanlifu03)
+
+依据 GPL-3.0，任何人可自由使用、修改、再分发本软件，但基于本项目的衍生作品须同样以 GPL-3.0 开源并保留版权声明。学术引用条目将在相关论文发表后于本节补充。
