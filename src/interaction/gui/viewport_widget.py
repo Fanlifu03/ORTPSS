@@ -9,12 +9,100 @@
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+# ----------------------------------------------------------------------
+# 纯函数：4x4 位姿矩阵工具（行主序语义，与 model_transform 信号约定一致）
+# ----------------------------------------------------------------------
+
+def _mat_translate(delta: Any) -> Any:
+    """平移矩阵 T(d)。惰性导入 numpy（与文件其余部分一致的导入策略）。"""
+    import numpy as np
+
+    m = np.eye(4)
+    m[:3, 3] = np.asarray(delta, dtype=np.float64)
+    return m
+
+
+def _mat_rotate_about(axis: Any, angle: float, pivot: Any) -> Any:
+    """绕世界轴 axis 过 pivot 点旋转 angle（弧度）的矩阵：T(p)·R·T(-p)。"""
+    import numpy as np
+
+    a = np.asarray(axis, dtype=np.float64)
+    a = a / np.linalg.norm(a)
+    pivot = np.asarray(pivot, dtype=np.float64)
+    k = np.array(
+        [[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]]
+    )
+    r = np.eye(3) + math.sin(angle) * k + (1.0 - math.cos(angle)) * (k @ k)
+    m = np.eye(4)
+    m[:3, :3] = r
+    return _mat_translate(pivot) @ m @ _mat_translate(-pivot)
+
+
+def _np_to_vtk_matrix(m: Any) -> Any:
+    """numpy 4x4 -> vtkMatrix4x4。"""
+    import vtk
+
+    vm = vtk.vtkMatrix4x4()
+    for r in range(4):
+        for c in range(4):
+            vm.SetElement(r, c, float(m[r, c]))
+    return vm
+
+
+def _np_from_vtk(vm: Any) -> Any:
+    """vtkMatrix4x4 -> numpy 4x4。"""
+    import numpy as np
+
+    return np.array(
+        [[vm.GetElement(r, c) for c in range(4)] for r in range(4)],
+        dtype=np.float64,
+    )
+
+
+def _axis_basis(axis: Any) -> tuple:
+    """主轴单位向量的正交基 (u, v)：与 axis 构成右手系，用于构建旋转环。"""
+    import numpy as np
+
+    a = np.asarray(axis, dtype=np.float64)
+    a = a / np.linalg.norm(a)
+    tmp = np.array([1.0, 0.0, 0.0]) if abs(a[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(a, tmp)
+    u = u / np.linalg.norm(u)
+    v = np.cross(a, u)
+    return u, v
+
+
+def _make_ring(center: Any, axis: Any, radius: float, tube: float,
+               n_theta: int = 48, n_phi: int = 10) -> Any:
+    """构建垂直于 axis 的圆环网格（圆环面：半径 radius，管粗 tube）。"""
+    import numpy as np
+    import pyvista as pv
+
+    a = np.asarray(axis, dtype=np.float64)
+    a = a / np.linalg.norm(a)
+    u, v = _axis_basis(a)
+    center = np.asarray(center, dtype=np.float64)
+    theta = np.linspace(0.0, 2.0 * np.pi, n_theta, endpoint=False)
+    phi = np.linspace(0.0, 2.0 * np.pi, n_phi, endpoint=False)
+    t, p = np.meshgrid(theta, phi, indexing="ij")
+    # 广播：(n_theta, n_phi, 1) * (3,) -> (n_theta, n_phi, 3)
+    ct, st = np.cos(t)[:, :, None], np.sin(t)[:, :, None]
+    cp, sp = np.cos(p)[:, :, None], np.sin(p)[:, :, None]
+    radial = ct * u[None, None, :] + st * v[None, None, :]        # 环面径向
+    pts = (
+        center[None, None, :]
+        + radius * radial
+        + tube * (cp * radial + sp * a[None, None, :])
+    )
+    return pv.StructuredGrid(pts[:, :, 0], pts[:, :, 1], pts[:, :, 2])
 
 
 class ViewportWidget(QWidget):
@@ -35,7 +123,22 @@ class ViewportWidget(QWidget):
         self._selected_source: str | None = None  # 当前选中模型（包围盒高亮归属）
         self._selected_block: str | None = None   # 当前选中模型所属块
         self._bbox_actor: Any | None = None      # 选中包围盒 actor（联动高亮）
-        self._pca_ball_actors: list = []         # 三维球 actors（质心球 + 主轴箭头）
+        self._pca_ball_actors: list = []         # 三维球 actors（质心球 + 主轴箭头 + 旋转环）
+        self._gizmo_parts: dict[Any, tuple] = {}  # 三维球部件身份：actor -> (mode, axis, size)
+        self._gizmo_colors: dict[Any, tuple] = {}  # 三维球部件原色（悬停高亮后还原）
+        self._hover_actor: Any = None            # 当前悬停的三维球手柄
+        self._drag_feedback_callback: Callable[[str], None] | None = None  # 拖拽实时读数（状态栏）
+        self._gizmo_parts: dict[Any, tuple] = {}  # 三维球部件身份：actor -> (mode, axis)
+        self._gizmo_mesh_ids: set[int] = set()   # 三维球网格 id（mesh 拾取忽略）
+        self._pca_center: Any = None             # 当前三维球质心（拖拽锚点）
+        self._drag: dict | None = None           # 拖拽会话（GUI 线程独占，None=非拖拽）
+        self._pose_edit_active = False           # 位姿编辑会话（仅会话内三维球可拖拽，其余时间视角操作零影响）
+        self._transform_callback: Callable[[list[float]], None] | None = None  # 拖拽落地（16 元素行主序矩阵）
+        self._gizmo_style_installed = False      # 三维球交互样式是否已替换（会话期间）
+        self._prev_style: Any = None             # 会话前的原交互样式（退出时还原）
+        self._gizmo_style: Any = None            # 会话期间的三维球感知交互样式实例
+        self._gizmo_style_base: Any = None       # 其 pyvista 基类（手动驱动相机用）
+        self._last_pca_drawn: dict | None = None  # 最近一次绘制的 pca（内容未变不重建，防闪烁）
         self._origin_actors: list = []           # 原点标志 actors（XYZ 轴线 + 原点球）
         self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str, str | None], None] | None = None  # 拾取回调（source, block）
@@ -221,6 +324,8 @@ class ViewportWidget(QWidget):
         """视口拾取到模型：按注册表定位（source, block）回调（面板选中对应行）。"""
         with self._lock:
             callback = self._pick_callback
+            if id(picked_mesh) in self._gizmo_mesh_ids:
+                return  # 三维球部件拾取由拖拽交互处理，不作为模型选中
             source = block = None
             for name, meta in self._models.items():
                 if meta.get("mesh") is picked_mesh:
@@ -332,13 +437,17 @@ class ViewportWidget(QWidget):
             return None
 
     # ------------------------------------------------------------------
-    # 三维球（PCA 可视化：质心球 + 三主轴箭头）
+    # 三维球（PCA 可视化 + 拖拽手柄：SW/SE 三重轴语义）
     # ------------------------------------------------------------------
 
     def draw_pca_ball(self, pca: dict) -> None:
-        """绘制三维球：质心球 + 三主轴箭头（长度 ∝ 各轴方差，RGB 区分主次轴）。
+        """绘制三维球三重轴（SW/SE 语义）并作为位姿拖拽手柄。
 
-        尺度基准：当前选中模型（未选中时退回最近添加的模型）。
+        - 主轴箭头 ×3：拖动 = 沿该主轴平移（约束到轴线）；
+        - 旋转圆环 ×3：拖动 = 绕该主轴旋转（环垂直于所属主轴）；
+        - 中心球：拖动 = 相机平行平面内自由平移。
+        三箭等长（= 模型包围盒对角线 × 0.4），RGB 区分第一/二/三主轴，
+        悬停手柄高亮。尺度基准：当前选中模型（未选中时退回最近添加的模型）。
         """
         with self._lock:
             plotter = self._interactor
@@ -347,6 +456,13 @@ class ViewportWidget(QWidget):
             if actor is None:
                 actor = self._result_actor
         if plotter is None:
+            return
+        if self._drag is not None:
+            # 拖拽中不重建：点击手柄触发的拾取/pca 回传若在此时删除重建手柄，
+            # 会把进行中的拖拽连带杀死；旧球随预览矩阵移动，重建推迟到松手后
+            return
+        if pca == self._last_pca_drawn and self._pca_ball_actors:
+            # pca 内容未变：跳过重建（拾取/选中触发的冗余回传不再闪烁）
             return
         self.remove_pca_ball()
         try:
@@ -358,7 +474,7 @@ class ViewportWidget(QWidget):
             values = pca.get("values") or []
             if not len(axes) or not len(values):
                 return
-            # 箭头等长：均为模型包围盒对角线的 40%（RGB 区分第一/二/三主轴）
+            self._pca_center = center  # 拖拽锚点（手柄均以质心为基准）
             diag = 0.0
             if actor is not None:
                 b = actor.GetBounds()
@@ -367,41 +483,64 @@ class ViewportWidget(QWidget):
                 )
             if diag <= 0:
                 diag = 1.0
-            L = 0.4 * diag
+            arrow_len = 0.4 * diag   # 平移箭头长（穿过旋转环）
+            ring_R = 0.25 * diag     # 旋转环半径
+            ring_r = 0.016 * diag    # 旋转环管粗
             colors = ((0.9, 0.15, 0.1), (0.1, 0.55, 0.9), (0.15, 0.75, 0.2))
             with self._lock:
                 self._pca_ball_actors = []
-            sphere = pv.Sphere(radius=0.05 * diag, center=center)
-            self._pca_ball_actors.append(
-                plotter.add_mesh(
-                    sphere, color=(1.0, 0.8, 0.0), opacity=0.5,
-                    name="pca_ball_center",
-                )
-            )
             for i, axis in enumerate(axes, 1):
                 direction = np.asarray(axis, dtype=np.float64)
                 norm = float(np.linalg.norm(direction))
                 if norm == 0:
                     continue
-                arrow = pv.Arrow(
-                    start=center,
-                    direction=direction / norm,
-                    scale=L,
+                unit = direction / norm
+                color = colors[(i - 1) % 3]
+                # 平移箭头（轴向约束平移手柄）
+                arrow = pv.Arrow(start=center, direction=unit, scale=arrow_len)
+                arrow_actor = plotter.add_mesh(
+                    arrow, color=color, name=f"pca_axis_arrow{i}"
                 )
-                self._pca_ball_actors.append(
-                    plotter.add_mesh(
-                        arrow, color=colors[(i - 1) % 3], name=f"pca_ball_axis{i}"
-                    )
+                self._pca_ball_actors.append(arrow_actor)
+                self._gizmo_parts[arrow_actor] = ("translate_axis", unit, arrow_len)
+                self._gizmo_colors[arrow_actor] = color
+                self._gizmo_mesh_ids.add(id(arrow))
+                # 旋转环（绕主轴旋转手柄，环面垂直于主轴）
+                ring = _make_ring(center, unit, ring_R, ring_r)
+                ring_actor = plotter.add_mesh(
+                    ring, color=color, name=f"pca_axis_ring{i}"
                 )
+                self._pca_ball_actors.append(ring_actor)
+                self._gizmo_parts[ring_actor] = ("rotate", unit, ring_R)
+                self._gizmo_colors[ring_actor] = color
+                self._gizmo_mesh_ids.add(id(ring))
+            # 中心球（自由平面平移手柄）
+            sphere = pv.Sphere(radius=0.05 * diag, center=center)
+            sphere_actor = plotter.add_mesh(
+                sphere, color=(1.0, 0.8, 0.0), opacity=0.5,
+                name="pca_ball_center",
+            )
+            self._pca_ball_actors.append(sphere_actor)
+            self._gizmo_parts[sphere_actor] = ("translate_free", None, 0.05 * diag)
+            self._gizmo_colors[sphere_actor] = (1.0, 0.8, 0.0)
+            self._gizmo_mesh_ids.add(id(sphere))
+            self._last_pca_drawn = pca
         except Exception:  # noqa: BLE001 — 数据异常 / 无 GL 等
             with self._lock:
                 self._pca_ball_actors = []
 
     def remove_pca_ball(self) -> None:
         """移除三维球 actor（勾选关闭 / 模型切换时）。"""
+        self._drag = None  # 球被移除即取消拖拽（预览随 actor 重建消失）
+        self._last_pca_drawn = None
         with self._lock:
             plotter, actors = self._interactor, self._pca_ball_actors
             self._pca_ball_actors = []
+            self._gizmo_parts = {}
+            self._gizmo_colors = {}
+            self._hover_actor = None
+            self._gizmo_mesh_ids = set()
+            self._pca_center = None
         if plotter is None:
             return
         for actor in actors:
@@ -409,6 +548,450 @@ class ViewportWidget(QWidget):
                 plotter.remove_actor(actor)
             except Exception:  # noqa: BLE001 — 已移除
                 pass
+
+    # ------------------------------------------------------------------
+    # 三维球拖拽改位姿（SW/SE 三重轴语义：箭头=轴向平移 / 圆环=绕轴旋转 /
+    # 中心球=平面平移；松手经 model_transform 落地，Esc 取消）
+    # ------------------------------------------------------------------
+
+    def set_transform_callback(self, callback: Callable[[list[float]], None] | None) -> None:
+        """设置拖拽落地回调（视口拖拽 -> 主窗口 -> model_transform 信号链）。"""
+        with self._lock:
+            self._transform_callback = callback
+
+    def set_drag_feedback_callback(self, callback: Callable[[str], None] | None) -> None:
+        """设置拖拽实时读数回调（拖拽中状态栏显示平移量 / 旋转角）。"""
+        with self._lock:
+            self._drag_feedback_callback = callback
+
+    def set_pose_edit_active(self, active: bool) -> None:
+        """位姿编辑会话开关（主窗口「编辑 PCA」打开/关闭对话框时切换）。
+
+        仅会话内三维球手柄可拖拽；会话外按下事件零处理——相机交互不受任何影响。
+        """
+        with self._lock:
+            self._pose_edit_active = bool(active)
+        if active:
+            self._install_gizmo_style()
+        else:
+            self._drag = None  # 退出会话即取消拖拽（预览随下一次渲染或落地收敛）
+            self._restore_gizmo_style()
+
+    def _install_gizmo_style(self) -> None:
+        """进入位姿编辑会话：替换为三维球感知的交互样式（退出时还原）。
+
+        事件接线依据本环境实测：
+        - press/release：pyvista 的 InteractorStyleCaptureMixin 在 style 上
+          自带观察器并转发到 OnLeftButtonDown/Up（python 覆写可收到）；
+        - move：VTK 内部对 OnMouseMove 的 python 虚分发不可靠，且 style 上
+          一旦挂 MouseMoveEvent 观察器，C++ trackball 处理即被压制——
+          因此 move 由观察器全权接管：拖拽中做预览（相机静止），
+          非拖拽时手动驱动基类 trackball（相机旋转，不存在双重处理）。
+        """
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None or self._gizmo_style_installed:
+            return
+        try:
+            from pyvista.plotting.render_window_interactor import (
+                InteractorStyleTrackballCamera,
+            )
+
+            outer = self
+
+            class _GizmoStyle(InteractorStyleTrackballCamera):
+                """三维球感知的交互样式（仅会话期间在位，经 iren.style 官方入口安装）。"""
+
+                def OnLeftButtonDown(self) -> None:
+                    if outer._gizmo_press():
+                        return  # 命中手柄：吞掉，相机不进入旋转
+                    InteractorStyleTrackballCamera.OnLeftButtonDown(self)
+
+                def OnLeftButtonUp(self) -> None:
+                    if outer._gizmo_release():
+                        return  # 拖拽落地：相机状态本就未被改变
+                    InteractorStyleTrackballCamera.OnLeftButtonUp(self)
+
+            style = _GizmoStyle(plotter.iren)
+            self._prev_style = plotter.iren.style
+            self._gizmo_style_base = InteractorStyleTrackballCamera
+            # 官方属性入口：setter 同步 _style_class 并 update_style（内部状态一致）
+            plotter.iren.style = style
+            self._gizmo_style = style
+            # 事件分发接管（见上）：mixin.add_observer 走 style 记录式挂载。
+            # move 的 OnMouseMove python 虚分发不可靠，用 style 观察器接收
+            # （实测可靠）；Esc 取消走 Qt 应用级快捷键（主窗口接线）。
+            style.add_observer("MouseMoveEvent", self._on_style_move)
+            self._gizmo_style_installed = True
+        except Exception:  # noqa: BLE001 — pyvista/VTK 版本差异
+            self._gizmo_style_installed = False
+
+    def _on_style_move(self, *_args: Any) -> None:
+        """MouseMove 分发接管（style 观察器）：拖拽预览、悬停高亮或驱动相机旋转。"""
+        if self._drag is not None:
+            self._gizmo_move()
+            return
+        if self._gizmo_style is not None and self._pose_edit_active:
+            try:
+                x, y = self._gizmo_style.GetInteractor().GetEventPosition()
+                if self._update_hover(x, y):
+                    return  # 悬停高亮变化已渲染
+            except Exception:  # noqa: BLE001 — 渲染状态异常
+                pass
+        # 非拖拽：手动驱动 trackball（C++ 处理已被本观察器压制，见安装注释）
+        if self._gizmo_style is not None:
+            self._gizmo_style_base.OnMouseMove(self._gizmo_style)
+
+    def _restore_gizmo_style(self) -> None:
+        """退出位姿编辑会话：还原原交互样式（经 iren.style 官方入口）。"""
+        if not self._gizmo_style_installed:
+            return
+        with self._lock:
+            plotter, prev = self._interactor, self._prev_style
+        if plotter is not None and prev is not None:
+            try:
+                plotter.iren.style = prev
+            except Exception:  # noqa: BLE001 — 样式状态异常
+                pass
+        self._gizmo_style_installed = False
+        self._prev_style = None
+
+    def is_dragging(self) -> bool:
+        """是否正在进行三维球拖拽（主窗口据此抑制拖拽中的 pca 请求）。"""
+        return self._drag is not None
+
+    def has_model(self, source: str | None) -> bool:
+        """模型是否已在视口注册（用于重渲染时决定是否重置相机）。"""
+        with self._lock:
+            return source is not None and source in self._models
+
+    def _gizmo_press(self) -> bool:
+        """左键按下（自定义 style 调用）：命中三维球手柄即开始拖拽。
+
+        返回 True 表示已处理（style 不再调用相机逻辑）；False 交回 trackball。
+        """
+        if not self._pose_edit_active:
+            return False
+        if self._drag is not None:
+            return True  # 已在拖拽会话（事件被多重转发时）：幂等吞掉
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None or not self._gizmo_parts:
+            return False
+        try:
+            iren = plotter.iren.interactor
+            x, y = iren.GetEventPosition()
+            hit = self._pick_gizmo_part(plotter, x, y)
+            if hit is None:
+                return False
+            handle_actor, part = hit
+            self._start_drag(plotter, handle_actor, part, x, y)
+            return True
+        except Exception:  # noqa: BLE001 — 拾取 / 渲染状态异常
+            self._drag = None
+            return False
+
+    def _gizmo_move(self) -> bool:
+        """鼠标移动（拖拽中）：按手柄语义换算世界位移 / 转角，实时预览并读数。
+
+        - translate_axis（箭头）：位移投影到主轴方向（轴线约束，SW 语义）；
+        - rotate（圆环）：屏幕扫掠角绕主轴旋转（SE 拖环跟手）；
+        - translate_free（中心球）：相机平行平面内自由平移。
+        """
+        drag = self._drag
+        if drag is None:
+            return False
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None:
+            return False
+        try:
+            import numpy as np
+
+            iren = plotter.iren.interactor
+            x, y = iren.GetEventPosition()
+            renderer = plotter.renderer
+            mode = drag["mode"]
+            if mode in ("translate_axis", "translate_free"):
+                # 相机平行平面上的世界位移（屏幕拖多少、模型跟多少）
+                p = self._world_at_display(renderer, x, y, drag["disp_z"])
+                delta = p - drag["pivot"]
+                if mode == "translate_axis":
+                    t = float(np.dot(delta, drag["axis"]))
+                    vec = np.asarray(drag["axis"]) * t
+                    m = _mat_translate(vec) @ drag["m0"]
+                    text = f"平移: 沿主轴 {t:+.1f}"
+                else:
+                    m = _mat_translate(delta) @ drag["m0"]
+                    text = (
+                        f"平移: Δ[{delta[0]:+.1f}, {delta[1]:+.1f}, {delta[2]:+.1f}]"
+                    )
+            else:  # rotate
+                angle = self._screen_drag_angle(plotter, drag, x, y)
+                m = _mat_rotate_about(drag["axis"], angle, drag["pivot"]) @ drag["m0"]
+                text = f"旋转: 绕主轴 {math.degrees(angle):+.1f}°"
+            vtk_m = _np_to_vtk_matrix(m)
+            for actor in drag["actors"]:
+                actor.SetUserMatrix(vtk_m)
+            plotter.render()  # 预览必须显式刷新：相机逻辑被吞后无自动重渲染
+            if self._drag_feedback_callback is not None:
+                self._drag_feedback_callback(text)
+            return True
+        except Exception:  # noqa: BLE001 — 渲染状态异常
+            return True  # 拖拽中异常也吞掉，避免模型拖拽与相机旋转叠加
+
+    def _gizmo_release(self) -> bool:
+        """左键释放（自定义 style 调用）：拖拽中以累积矩阵经回调落地。"""
+        drag = self._drag
+        if drag is None:
+            return False
+        self._drag = None
+        with self._lock:
+            plotter, callback = self._interactor, self._transform_callback
+        self._restore_gizmo_colors()
+        try:
+            import numpy as np
+
+            m = _np_from_vtk(drag["actor"].GetMatrix())
+            if plotter is not None:
+                plotter.render()  # 呈现最终预览位姿（服务层重渲染到达前）
+            if np.allclose(m, drag["m0"], atol=1e-9):
+                return True  # 未移动（仅点击）：不落地
+            if callback is not None:
+                callback([float(v) for v in m.ravel()])  # 行主序 16 元素
+            return True
+        except Exception:  # noqa: BLE001 — 矩阵状态异常
+            return True
+
+    def _pick_gizmo_part(self, plotter: Any, x: int, y: int) -> tuple | None:
+        """三维球手柄命中测试（屏幕空间，无视遮挡，SW/SE 习惯：最近手柄胜出）。
+
+        箭头按轴线段距离、旋转环按投影圆环折线距离、中心球按投影半径；
+        全部带 10px 容差，取像素距离最近者。返回 (handle_actor, part)；未命中
+        返回 None。质心球在封闭模型内部时 z 序拾取会被表面抢走，故不用 z 序拾取。
+        """
+        import numpy as np
+
+        with self._lock:
+            parts = dict(self._gizmo_parts)
+            ball_actors = list(self._pca_ball_actors)
+            center = None if self._pca_center is None else np.asarray(self._pca_center)
+        if center is None:
+            return None
+        renderer = plotter.renderer
+        cx, cy, _ = self._display_of_world(renderer, center)
+        tol_px = 10.0
+        cam = plotter.camera
+        view = np.asarray(cam.focal_point, dtype=np.float64) - np.asarray(
+            cam.position, dtype=np.float64
+        )
+        up = np.asarray(cam.up, dtype=np.float64)  # pyvista Camera API（VTK: ViewUp）
+        right = np.cross(view, up)
+        norm = float(np.linalg.norm(right))
+        right = right / norm if norm > 1e-9 else np.array([1.0, 0.0, 0.0])
+
+        def _screen_radius(world_r: float) -> float:
+            px, py, _ = self._display_of_world(renderer, center + right * world_r)
+            return max(math.hypot(px - cx, py - cy), 6.0)
+
+        def _seg_dist(px: float, py: float, ax: float, ay: float,
+                      bx: float, by: float) -> float:
+            vx, vy = bx - ax, by - ay
+            wx, wy = px - ax, py - ay
+            denom = vx * vx + vy * vy
+            t = max(0.0, min(1.0, (wx * vx + wy * vy) / denom)) if denom > 1e-9 else 0.0
+            return math.hypot(px - (ax + t * vx), py - (ay + t * vy))
+
+        best: tuple | None = None
+        best_d = tol_px
+        for actor in ball_actors:
+            part = parts.get(actor)
+            if part is None:
+                continue
+            mode, axis, size = part
+            if mode == "translate_axis" and axis is not None:
+                # 箭头：沿主轴的线段
+                ex = center + np.asarray(axis) * float(size)
+                ax, ay, _ = self._display_of_world(renderer, center)
+                bx, by, _ = self._display_of_world(renderer, ex)
+                d = _seg_dist(float(x), float(y), ax, ay, bx, by)
+            elif mode == "rotate" and axis is not None:
+                # 旋转环：环圆投影折线的最短距离
+                u, v = _axis_basis(axis)
+                dist = math.inf
+                prev_pt = None
+                for k in range(25):
+                    th = 2.0 * math.pi * k / 24.0
+                    pt = center + float(size) * (
+                        math.cos(th) * np.asarray(u) + math.sin(th) * np.asarray(v)
+                    )
+                    px, py, _ = self._display_of_world(renderer, pt)
+                    if prev_pt is not None:
+                        dist = min(
+                            dist,
+                            _seg_dist(float(x), float(y), prev_pt[0], prev_pt[1], px, py),
+                        )
+                    prev_pt = (px, py)
+                d = dist
+            else:  # translate_free（中心球）
+                d = math.hypot(float(x) - cx, float(y) - cy) - _screen_radius(float(size))
+                d = max(d, 0.0)
+            if d <= best_d:
+                best, best_d = (actor, part), d
+        return best
+
+    def _start_drag(self, plotter: Any, handle_actor: Any, part: tuple,
+                    x: int, y: int) -> None:
+        """建立拖拽会话：记录起始矩阵 / 质心屏幕锚点 / 关联 actor 集合，高亮手柄。"""
+        import numpy as np
+
+        with self._lock:
+            source = self._selected_source
+            meta = self._models.get(source) if source is not None else None
+            model_actor = (meta or {}).get("actor") if meta else None
+            if model_actor is None:
+                model_actor = self._result_actor
+            ball_actors = list(self._pca_ball_actors)
+            pivot = None if self._pca_center is None else np.asarray(self._pca_center)
+        if model_actor is None or pivot is None:
+            return
+        mode, axis, _size = part
+        cx, cy, cz = self._display_of_world(plotter.renderer, pivot)
+        self._drag = {
+            "mode": mode,
+            "axis": None if axis is None else np.asarray(axis, dtype=np.float64),
+            "actor": model_actor,
+            "m0": _np_from_vtk(model_actor.GetMatrix()),
+            "pivot": pivot,
+            "cx": cx,
+            "cy": cy,
+            "disp_z": cz,
+            "start_xy": (float(x), float(y)),
+            "actors": [model_actor, *ball_actors],
+        }
+        if mode == "rotate" and axis is not None:
+            # 按下瞬间的环面平面交点（旋转起始方向）：必须在此处求，
+            # 首个 move 的屏幕插值点不在环上，惰性计算会引入切角误差
+            w = self._ray_plane_hit(plotter, x, y, pivot, self._drag["axis"])
+            self._drag["grab_w"] = w if w is not None else pivot
+            self._drag["last_angle"] = 0.0
+        # 拖拽中的手柄高亮（SW：活动手柄变黄）
+        self._set_gizmo_color(handle_actor, (1.0, 0.85, 0.1))
+        self._hover_actor = None
+
+    def _update_hover(self, x: int, y: int) -> bool:
+        """悬停高亮（SW 习惯：手柄悬停变黄）。高亮状态变化时返回 True（已渲染）。"""
+        with self._lock:
+            plotter = self._interactor
+        if plotter is None or self._drag is not None:
+            return False
+        try:
+            hit = self._pick_gizmo_part(plotter, x, y)
+            hover_actor = hit[0] if hit is not None else None
+            if hover_actor is self._hover_actor:
+                return False
+            self._restore_gizmo_colors()
+            self._hover_actor = hover_actor
+            if hover_actor is not None:
+                self._set_gizmo_color(hover_actor, (1.0, 0.85, 0.1))
+                plotter.render()
+            return hover_actor is not None
+        except Exception:  # noqa: BLE001 — 渲染状态异常
+            return False
+
+    def _restore_gizmo_colors(self) -> None:
+        """还原全部三维球手柄为原色。"""
+        with self._lock:
+            colors = dict(self._gizmo_colors)
+            plotter = self._interactor
+        if plotter is None:
+            return
+        for actor, color in colors.items():
+            self._set_gizmo_color(actor, color)
+
+    @staticmethod
+    def _set_gizmo_color(actor: Any, color: tuple) -> None:
+        """设置三维球手柄颜色（悬停高亮 / 还原）。"""
+        try:
+            actor.GetProperty().SetColor(*color)
+        except Exception:  # noqa: BLE001 — actor 已被移除等
+            pass
+
+    def cancel_drag(self) -> bool:
+        """取消进行中的拖拽（位姿还原为拖拽前，不落地）；无拖拽返回 False。
+
+        由主窗口在 Esc（应用级快捷键）时调用——VTK 按键事件在本环境
+        不到达 style（实测），Qt 层快捷键跨环境可靠。
+        """
+        drag = self._drag
+        if drag is None:
+            return False
+        self._drag = None
+        self._restore_gizmo_colors()
+        with self._lock:
+            plotter = self._interactor
+        if plotter is not None:
+            try:
+                vtk_m = _np_to_vtk_matrix(drag["m0"])
+                for actor in drag["actors"]:
+                    actor.SetUserMatrix(vtk_m)
+                plotter.render()
+                if self._drag_feedback_callback is not None:
+                    self._drag_feedback_callback("已取消拖拽（位姿未改变）")
+            except Exception:  # noqa: BLE001 — 渲染状态异常
+                pass
+        return True
+
+    def _screen_drag_angle(self, plotter: Any, drag: dict, x: int, y: int) -> float:
+        """旋转角（SW/SE 语义）：鼠标射线与环面平面（⊥主轴，过质心）求交，
+        以交点相对质心的真实空间转角为旋转角——环面被透视压扁时依然跟手。
+        起始方向在按下瞬间记录（grab_w）；射线近似平行于平面时保持上一次角度。
+        """
+        import numpy as np
+
+        n = np.asarray(drag["axis"], dtype=np.float64)
+        n = n / np.linalg.norm(n)
+        w = self._ray_plane_hit(plotter, x, y, drag["pivot"], n)
+        if w is None:
+            return drag.get("last_angle", 0.0)
+        v0 = drag["grab_w"] - drag["pivot"]
+        v1 = w - drag["pivot"]
+        angle = math.atan2(float(np.cross(v0, v1) @ n), float(v0 @ v1))
+        drag["last_angle"] = angle
+        return angle
+
+    def _ray_plane_hit(self, plotter: Any, x: int, y: int,
+                       point: Any, normal: Any) -> Any | None:
+        """鼠标射线与平面（过 point，法向 normal）的交点；近平行返回 None。"""
+        import numpy as np
+
+        renderer = plotter.renderer
+        o = self._world_at_display(renderer, x, y, 0.0)
+        p1 = self._world_at_display(renderer, x, y, 1.0)
+        d = p1 - o
+        n = np.asarray(normal, dtype=np.float64)
+        n = n / np.linalg.norm(n)
+        denom = float(d @ n)
+        if abs(denom) < 1e-9:
+            return None
+        t = float((np.asarray(point, dtype=np.float64) - o) @ n) / denom
+        return o + t * d
+
+    def _display_of_world(self, renderer: Any, p: Any) -> tuple:
+        """世界坐标 -> 显示坐标 (x, y, depth)。"""
+        renderer.SetWorldPoint(float(p[0]), float(p[1]), float(p[2]), 1.0)
+        renderer.WorldToDisplay()
+        return renderer.GetDisplayPoint()
+
+    def _world_at_display(self, renderer: Any, x: int, y: int, z: float) -> Any:
+        """显示坐标 (x, y, depth) -> 世界坐标（齐次除 w）。"""
+        import numpy as np
+
+        renderer.SetDisplayPoint(float(x), float(y), float(z))
+        renderer.DisplayToWorld()
+        wp = renderer.GetWorldPoint()
+        w = wp[3] if wp[3] else 1.0
+        return np.array([wp[0] / w, wp[1] / w, wp[2] / w], dtype=np.float64)
 
     def add_axes_at_origin(self, **kwargs: Any) -> Any | None:
         """在原点添加 XYZ 坐标轴。"""

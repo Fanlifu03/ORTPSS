@@ -1,7 +1,8 @@
 @startuml PCABallDesign
-' 功能四：三维球（PCA 可视化 + PCA 编辑改位姿）数据流图（与 04_PCABall.md 对应）
+' 功能四：三维球（PCA 可视化 + PCA 编辑改位姿 + 拖拽改位姿）数据流图（与 04_PCABall.md 对应）
 ' 以 OverallArchitecture.pu 为基础改编：V = PCA 可视化链路（已实现），
-' P = PCA 编辑改位姿链路（简化：GUI 推导 T + 复用已归档的 model_transform 管道）。
+' P = PCA 编辑改位姿链路（简化：GUI 推导 T + 复用已归档的 model_transform 管道），
+' D = 三维球拖拽改位姿链路（GUI 拖拽预览 + 松手复用 P 管道落地）。
 !theme plain
 
 ' ===================== 全局样式（与总体架构图一致） =====================
@@ -26,9 +27,9 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
     }
     package "GUI (PySide6)" as pres_gui #FCE4D6 {
         component "主窗口\nMainWindow\npca dict 识别 / 绘制触发" as GUI_Window
-        component "三维球\npca_ball\n(质心球+三主轴箭头，等长)" as BALL
-        component "3D 视口\nViewportWidget" as GUI_Viewport
-        component "PCA 编辑对话框\nPcaEditDialog(新增)\n质心xyz+欧拉角+缩放" as DIALOG
+        component "三维球\npca_ball\n(质心球+三主轴箭头，等长)\n拖拽手柄：拖球=平移/拖轴=旋转" as BALL
+        component "3D 视口\nViewportWidget\n拖拽预览(SetUserMatrix)\n屏幕空间命中测试" as GUI_Viewport
+        component "PCA 编辑对话框\nPcaEditDialog(新增)\n质心xyz+欧拉角+缩放\n非模态：打开即位姿编辑会话" as DIALOG
     }
 }
 
@@ -99,6 +100,21 @@ Svc_Transform --> Svc_Display : P10. display_async 重渲染
 Svc_Display ..> GUI_Window : pca dict 回传（成果通路）
 GUI_Window --> BALL : 三维球按新 pca 重绘
 
+' ===================== 三维球拖拽改位姿链路 D（编辑会话内：GUI 预览 + 复用 P 管道落地，已实现） =====================
+' --- D0 编辑会话（「编辑 PCA」= 数值对话框 + 拖拽手柄二合一） ---
+DIALOG ..> GUI_Viewport : D0. 打开非模态对话框 -> set_pose_edit_active(True)\n（关闭对话框 / Esc -> False 退出会话）
+
+' --- D1-D2 拖拽预览（全 GUI 线程，不动内存、不发信号；仅会话内生效） ---
+GUI_Viewport --> BALL : D1. 会话内屏幕空间命中测试\n拖球体=平移 / 拖主轴箭头=绕轴旋转\n（非会话按下零处理，相机交互零影响；\n会话内命中吞掉按下事件，相机静止）
+GUI_Viewport --> GUI_Viewport : D2. 拖拽预览\n屏幕位移->世界平移 / 屏幕转角->绕主轴旋转\nSetUserMatrix 同步模型与球 actor
+
+' --- D3-D4 松手落地（复用 P 管道：model_transform 信号 -> 单任务读-变-写） ---
+GUI_Viewport --> App_Input : D3. 松手 -> 模型 actor 累积矩阵\n(行主序 16 元素) -> handle_model_transform\n(model_transform 信号)
+App_Input ..> Scheduler_Compute : D4. 复用 P3-P9 管道\n(单任务读-变-写：位姿固化进顶点 + 重算 PCA)
+Scheduler_Compute ..> Svc_Display : D5. 复用 P10 重渲染\nactor 重建（预览矩阵随旧 actor 销毁）
+GUI_Window --> BALL : 三维球按新 pca 重绘（预览/落地无缝衔接）
+Svc_Display ..> DIALOG : D6. pca dict 回传 -> update_pca\n对话框预填值实时刷新（数值编辑作用于最新位姿）
+
 ' ===================== 辅助关系（虚线） =====================
 DynMem_Manager ..> Core_Thread : 许可（读写前置校验）
 GUI_Viewport ..> GUI_Window : 选中模型（联动，已有）
@@ -115,13 +131,16 @@ note bottom of Svc_Transform
 end note
 
 legend bottom
-  <b>设计状态：P 链路待实现（V 链路已实现）——简化版</b>
+  <b>设计状态：V / P / D 链路均已实现</b>
   V1-V8：PCA 可视化（display_async 非阻塞读内存）。
-  简化要点：T 推导是纯数学，放在对话框（pca_lib 纯函数）；
-  服务层只做通用的「应用 4x4 矩阵」——复用已归档的
-  model_transform 管道（信号 / 处理器 / 模块自 git 历史恢复），
-  无新增信号类型、无新增服务模块。
-  P1-P2 / P6-P10：GUI 线程与 ortpss-svc 异步（同既有模式）。
+  P：PCA 编辑改位姿（对话框推导 T -> model_transform 管道）。
+  D：三维球拖拽改位姿（并入「编辑 PCA」编辑会话：打开对话框
+  即激活拖拽手柄，数值 + 拖拽二合一、共用落地管道；
+  拖拽仅会话内生效——非会话按下零处理，相机交互零影响；
+  命中测试走屏幕空间——质心球在封闭模型内部不被表面抢走；
+  拖拽落地后对话框预填值实时刷新 update_pca；
+  无新增信号类型、无新增服务模块）。
+  P1-P2 / P6-P10 / D1-D2：GUI 线程；P6-P10 落地：ortpss-svc 异步。
 endlegend
 
 @enduml

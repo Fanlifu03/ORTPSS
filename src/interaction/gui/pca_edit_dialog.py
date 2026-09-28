@@ -85,6 +85,25 @@ class PcaEditDialog(QDialog):
         finally:
             file.close()
 
+    def update_pca(self, pca: Any) -> None:
+        """刷新基准 pca（拖拽落地 / 重渲染后主窗口回填）。
+
+        以新 pca 为基线：质心预填新值，旋转 / 缩放框复位（相对新基线的增量归零），
+        使数值编辑与拖拽编辑始终作用于同一份最新位姿。
+        """
+        if not isinstance(pca, dict):
+            return
+        self._pca = pca
+        self._axes = np.asarray(pca.get("axes") or np.eye(3), dtype=np.float64)
+        self._values = list(pca.get("values") or [1.0, 1.0, 1.0])
+        center = pca.get("center") or [0.0, 0.0, 0.0]
+        for spin, value in zip(self._center_spins, center):
+            spin.setValue(float(value))
+        for spin in self._rot_spins:
+            spin.setValue(0.0)
+        for spin in self._scale_spins:
+            spin.setValue(1.0)
+
     # ------------------------------------------------------------------
     # 结果
     # ------------------------------------------------------------------
@@ -116,7 +135,7 @@ class PcaEditDialog(QDialog):
 
     def transform(self) -> list[float] | None:
         """由编辑值推导 4x4 位姿矩阵（pca_lib.pca_to_transform 纯函数）。"""
-        from service.execution.one_shot_compute.pca_lib import (  # noqa: PLC0415 — 纯函数跨层引用（无状态副作用）
+        from service.execution.one_shot_compute.pca_lib import (
             pca_to_transform,
         )
 
