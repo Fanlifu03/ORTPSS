@@ -12,11 +12,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
-from PySide6.QtCore import QFile, Signal, Slot
+from PySide6.QtCore import QFile, Qt, Signal, Slot
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QPlainTextEdit, QWidget
+from PySide6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
 
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "log_panel.ui"
@@ -45,9 +46,22 @@ class LogPanel(QWidget):
         self._view.setPlaceholderText("（日志服务输出将显示在此处）")
 
         self._log_service = log_service
-        self._append.connect(self._on_append_text)
+        self._sink_lock = Lock()
+        self._append.connect(self._on_append_text, Qt.ConnectionType.QueuedConnection)
         if log_service is not None:
-            log_service.add_sink(self._append.emit)
+            log_service.add_sink(self._receive_log)
+
+    def _receive_log(self, text: str) -> None:
+        with self._sink_lock:
+            if self._log_service is not None:
+                self._append.emit(text)
+
+    def detach(self) -> None:
+        """停止订阅，并拦住日志线程已取得但尚未执行的回调。"""
+        with self._sink_lock:
+            service, self._log_service = self._log_service, None
+        if service is not None:
+            service.remove_sink(self._receive_log)
 
     def _load_ui(self) -> None:
         """从 .ui 文件加载界面，作为本控件的子布局。"""
@@ -61,6 +75,9 @@ class LogPanel(QWidget):
                 raise RuntimeError(f"加载 UI 文件失败: {_UI_PATH}")
         finally:
             file.close()
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(loaded)
 
     @Slot(str)
     def _on_append_text(self, text: str) -> None:

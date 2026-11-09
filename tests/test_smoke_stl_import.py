@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _SRC = os.path.join(_REPO_ROOT, "src")
@@ -20,17 +22,31 @@ if _SRC not in sys.path:
 from main import build_app_context
 from service.execution.one_shot_compute.stl_import_module import block_name_for
 
-STL = os.path.join(_REPO_ROOT, "model", "mm.stl")
-
-
 def main() -> int:
-    ctx = build_app_context()
+    import trimesh
 
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "smoke-box.stl"
+        trimesh.creation.box(extents=[2, 3, 1]).export(path)
+        return _verify_stl_import(str(path))
+
+
+def _verify_stl_import(stl: str) -> int:
+    ctx = build_app_context()
+    try:
+        return _verify_stl_result(ctx, stl)
+    finally:
+        ctx.throttle.stop()
+        ctx.svc.stop()
+        ctx.log_svc.close()
+
+
+def _verify_stl_result(ctx, stl: str) -> int:
     # 模拟业务层 file_open 处理器：经服务调度器下发 STL 任务
     # 块名按文件名推导（每个导入文件独立块，多模型共存）
-    expect_block = block_name_for(STL)
-    task_id = f"open_{STL}"
-    ok = ctx.biz.service_scheduler.send_signal(task_id, "stl_import", path=STL)
+    expect_block = block_name_for(stl)
+    task_id = f"open_{stl}"
+    ok = ctx.biz.service_scheduler.send_signal(task_id, "stl_import", path=stl)
     print(f"[1] send_signal -> {ok}（期望块名: {expect_block}）")
 
     # 等待异步任务完成（解析 + 写入 + 显示回传）
@@ -61,9 +77,6 @@ def main() -> int:
     print(f"[5] 服务层任务状态: status={status and status.get('status')}, "
           f"progress={status and status.get('progress')}")
 
-    # 清理
-    ctx.throttle.stop()
-    ctx.svc.stop()
     print("OK: STL 已通过 服务层 -> 核心层动态内存 完成导入")
     return 0
 

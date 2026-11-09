@@ -1,35 +1,33 @@
-"""主窗口 (MainWindow)。
-
-ORTPSS GUI 主窗口（基于 PySide6，界面由 Qt Designer 的 .ui 文件定义）：
-- 界面布局来自 `interaction/gui/main_window.ui`（运行时经 QUiLoader 加载）
-- 界面仅保留「导入 STL」功能：文件菜单动作、3D 视口容器、状态栏
-- 主窗口类负责：注入 3D 视口、连接「导入 STL」动作信号
-
-交互方式：
-- 导入 STL -> 交互层 FileHandler -> 业务层（3D 视口显示）
-- 成果显示 -> 交互层 Display -> 视口（跨线程经 Qt 信号）
-"""
+"""装配工作台、停靠布局、旧 STL/PCA 通路和窗口生命周期。"""
 
 from __future__ import annotations
 
 from pathlib import Path
+from threading import RLock
 from typing import Any
 
-from PySide6.QtCore import QFile, Qt, Signal
+from PySide6.QtCore import QFile, QSettings, QSignalBlocker, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
     QDockWidget,
+    QLabel,
     QMainWindow,
     QMenu,
+    QTabWidget,
+    QToolBar,
     QVBoxLayout,
     QWidget,
 )
 
+from .actions import ACTION_SPECS, MENU_OBJECT_NAMES, build_action_registry
 from .file_import_dialog import FileImportDialog
+from .log_panel import LogPanel
+from .panels.workbench_panels import WorkbenchPanels
 from .pca_edit_dialog import PcaEditDialog
 from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
+from .workbench_controller import WorkbenchController
 
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "main_window.ui"
@@ -53,7 +51,7 @@ class _UiLoader(QUiLoader):
 
 
 class MainWindow(QMainWindow):
-    """ORTPSS 主窗口（界面来自 .ui 文件，仅保留「导入 STL」功能）。"""
+    """ORTPSS 主窗口，使用同一组控件装配普通和预览模式。"""
 
     # 成果显示信号（跨线程安全：显示回调可能来自线程处理器）
     _display_signal = Signal(object)
@@ -68,6 +66,8 @@ class MainWindow(QMainWindow):
         file_handler: Any | None = None,
         viewport_interaction: Any | None = None,
         parent: Any | None = None,
+        *,
+        mode: str = "normal",
     ) -> None:
         super().__init__(parent)
         self._log_service = log_service
@@ -77,6 +77,9 @@ class MainWindow(QMainWindow):
         self._display = display
         self._fh = file_handler
         self._vi = viewport_interaction
+        self._mode = mode
+        self._closing = False
+        self._display_lock = RLock()
 
         # 1. 从 .ui 文件加载界面（self 即 .ui 中的 MainWindow）
         self._load_ui()
@@ -95,8 +98,6 @@ class MainWindow(QMainWindow):
             layout.addWidget(self._viewport)
 
         # 4. 成果显示绑定（跨线程 -> GUI 线程）
-        if display is not None:
-            display.set_sink(self._display_signal.emit)
         self._display_signal.connect(self._on_display_gui)
 
         # 5. 文件导入对话框（GUI 层专门负责导入文件窗口，支持多种文件类型）
@@ -111,7 +112,7 @@ class MainWindow(QMainWindow):
         self._resource_dock = QDockWidget("资源监控（动态内存）", self)
         self._resource_dock.setObjectName("resourceMonitorDock")
         self._resource_dock.setWidget(self._resource_panel)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, self._resource_dock)
+        self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._resource_dock)
         self._resource_dock.hide()
         self._act_resource_monitor = self.findChild(QAction, "act_resource_monitor")
         if self._act_resource_monitor is not None:
@@ -153,8 +154,131 @@ class MainWindow(QMainWindow):
         if menu_view is not None and menu_pca is not None:
             menu_view.addMenu(menu_pca)
 
-        # 8. 状态栏提示就绪（基础场景由 ViewportWidget 自动添加）
         self.statusBar().showMessage("就绪")
+        self._assemble_workbench()
+
+    def _assemble_workbench(self) -> None:
+        self.setWindowTitle("ORTPSS 涂装修复工作台")
+        self.setDockNestingEnabled(True)
+        self.setTabPosition(Qt.DockWidgetArea.BottomDockWidgetArea, QTabWidget.TabPosition.North)
+        panels = WorkbenchPanels(self)
+        self._log_panel = LogPanel(self._log_service, self)
+        area = Qt.DockWidgetArea
+        self._workbench_docks = {
+            "view.project_tree": self._dock("工程资源", "projectTreeDock", panels.project_tree, area.LeftDockWidgetArea),
+            "view.properties": self._dock("属性", "propertiesDock", panels.properties, area.RightDockWidgetArea),
+            "view.layers": self._dock("图层", "layersDock", panels.layers, area.RightDockWidgetArea),
+            "view.path_table": self._dock("路径点表", "pathDock", panels.path_points, area.BottomDockWidgetArea),
+            "view.tasks": self._dock("任务", "taskDock", panels.tasks, area.BottomDockWidgetArea),
+            "view.logs": self._dock("日志", "logDock", self._log_panel, area.BottomDockWidgetArea),
+        }
+        path_dock = self._workbench_docks["view.path_table"]
+        for dock in (self._workbench_docks["view.tasks"], self._workbench_docks["view.logs"], self._resource_dock):
+            self.tabifyDockWidget(path_dock, dock)
+        self._resource_dock.hide()
+        path_dock.raise_()
+        self.resizeDocks(
+            [self._workbench_docks["view.project_tree"], self._workbench_docks["view.properties"]],
+            [210, 260], Qt.Orientation.Horizontal,
+        )
+        self.resizeDocks([path_dock], [180], Qt.Orientation.Vertical)
+
+        self._selection_label = QLabel("未选择对象", self)
+        self._selection_label.setMaximumWidth(240)
+        self.statusBar().addPermanentWidget(self._selection_label)
+        if self._mode == "preview":
+            badge = QLabel("界面预览 / 样例数据 · 工件坐标（mm）", self)
+            badge.setStyleSheet("background: #fff1c2; color: #553604; padding: 6px; font-weight: bold;")
+            self._viewport_container.layout().insertWidget(0, badge)
+        mode_label = "界面预览 / 样例数据" if self._mode == "preview" else "普通模式"
+        self.statusBar().addPermanentWidget(QLabel(mode_label, self))
+        if self._mode == "normal":
+            self.statusBar().addPermanentWidget(QLabel("新增业务功能待接入", self))
+        self._controller = WorkbenchController(
+            self, self._ii, self._viewport, mode=self._mode, tree=panels.project_tree,
+            properties=panels.properties, layers=panels.layers, path_points=panels.path_points,
+            tasks=panels.tasks, selection_label=self._selection_label, on_live_select=self._set_selection,
+        )
+        self._action_registry = build_action_registry(self)
+        self._connect_workbench_actions()
+        self._settings = QSettings("ORTPSS", f"workbench-{self._mode}")
+        self._default_layout = self.saveState(1)
+        if geometry := self._settings.value("geometry"):
+            self.restoreGeometry(geometry)
+        if layout := self._settings.value("layout"):
+            self.restoreState(layout, 1)
+        if self._mode == "preview":
+            self._resource_dock.hide()
+        if self._display is not None:
+            self._display.set_sink(self._forward_display)
+        self._controller.start()
+
+    def _dock(self, title, object_name, widget, area) -> QDockWidget:
+        dock = QDockWidget(title, self)
+        dock.setObjectName(object_name)
+        dock.setWidget(widget)
+        self.addDockWidget(area, dock)
+        return dock
+
+    def _connect_workbench_actions(self) -> None:
+        menus = {title: self.findChild(QMenu, name) for title, name in MENU_OBJECT_NAMES.items()}
+        self._action_registry.add_to_menus({title: menu for title, menu in menus.items() if menu})
+        toolbar = self.findChild(QToolBar, "workbenchToolBar")
+        self._action_registry.add_to_toolbar(toolbar)
+        for spec in ACTION_SPECS:
+            action_id = spec.action_id
+            action = self._action_registry.actions[action_id]
+            if spec.route == "legacy":
+                if self._mode == "preview":
+                    action.setEnabled(False)
+                    action.setStatusTip("界面预览不使用真实 STL、PCA 或资源监控")
+                continue
+            if action_id in self._workbench_docks:
+                self._connect_dock_toggle(action, self._workbench_docks[action_id])
+            elif action_id == "view.reset_layout":
+                action.triggered.connect(lambda: self.restoreState(self._default_layout, 1))
+            elif action_id == "app.exit":
+                action.triggered.connect(self.close)
+            else:
+                action.triggered.connect(
+                    lambda _checked=False, aid=action_id, text=spec.text: self._controller.dispatch(aid, text)
+                )
+            if action_id.startswith("preview."):
+                action.setVisible(self._mode == "preview")
+        if menus["预览"] is not None:
+            menus["预览"].menuAction().setVisible(self._mode == "preview")
+
+    @staticmethod
+    def _connect_dock_toggle(action: QAction, dock: QDockWidget) -> None:
+        action.setCheckable(True)
+        action.setChecked(not dock.isHidden())
+
+        def show_panel(checked: bool) -> None:
+            dock.setVisible(checked)
+            if checked:
+                dock.raise_()
+
+        action.triggered.connect(show_panel)
+        dock.visibilityChanged.connect(lambda _visible: action.setChecked(not dock.isHidden()))
+
+    def _forward_display(self, content: Any) -> None:
+        with self._display_lock:
+            if not self._closing:
+                self._display_signal.emit(content)
+
+    def closeEvent(self, event: Any) -> None:
+        with self._display_lock:
+            self._closing = True
+        if self._display is not None:
+            self._display.set_sink(None)
+        self._settings.setValue("geometry", self.saveGeometry())
+        self._settings.setValue("layout", self.saveState(1))
+        self._log_panel.detach()
+        self._resource_panel.stop()
+        if self._pose_dialog is not None:
+            self._pose_dialog.close()
+        self._viewport.close()
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------
     # 资源监控面板（视图菜单勾选显示；快照经成果通路回传后转发）
@@ -169,11 +293,14 @@ class MainWindow(QMainWindow):
     def _toggle_resource_panel(self, checked: bool) -> None:
         """按钮切换：显示 / 隐藏资源监控面板。"""
         self._resource_dock.setVisible(checked)
+        if checked:
+            self._resource_dock.raise_()
 
-    def _sync_resource_action(self, visible: bool) -> None:
+    def _sync_resource_action(self, _visible: bool) -> None:
         """停靠可见性变化（如用户关闭停靠）同步按钮勾选态。"""
         if self._act_resource_monitor is not None:
-            self._act_resource_monitor.setChecked(visible)
+            with QSignalBlocker(self._act_resource_monitor):
+                self._act_resource_monitor.setChecked(not self._resource_dock.isHidden())
 
     # ------------------------------------------------------------------
     # 联动：视口拾取 <-> 面板选中（身份 = source 文件名）
@@ -198,8 +325,12 @@ class MainWindow(QMainWindow):
         选中态时跳过重选，避免视口 <-> 面板联动回调往复；三维球拖拽进行中
         跳过 pca 请求（回传重建会杀死拖拽，松手落地后自动刷新）。
         """
+        if source and not block:
+            block = self._viewport.model_block(source)
         if block:
             self._current_block = block
+        if hasattr(self, "_controller"):
+            self._controller.select_live_model(block if source else None)
         self._viewport.set_selected_model(source)
         if source is not None and self._resource_panel.selected_filename() != source:
             self._resource_panel.select_model_by_name(source)
@@ -357,7 +488,7 @@ class MainWindow(QMainWindow):
             return
         ok = self._fh.open_file(path, file_type="stl") if self._fh is not None else False
         self.statusBar().showMessage(
-            f"导入 STL: {path}（{'成功' if ok else '失败'}）",
+            f"导入 STL: {path}（{'请求已提交' if ok else '提交失败'}）",
             4000,
         )
 
@@ -370,7 +501,14 @@ class MainWindow(QMainWindow):
         if self._log_service is not None:
             self._log_service.error(message, error=str(exc))
 
+    @Slot(object)
     def _on_display_gui(self, content: Any) -> None:
+        if self._closing or self._controller.handle_result(content):
+            return
+        if self._mode == "normal":
+            self._handle_legacy_result(content)
+
+    def _handle_legacy_result(self, content: Any) -> None:
         """GUI 线程内处理成果显示：网格渲染到视口，否则状态栏提示。
 
         服务层以 trimesh 解析并存储 STL 模型，此处兼容两种网格：
@@ -442,6 +580,8 @@ class MainWindow(QMainWindow):
                 reset_camera=is_new_model,
             )
             self._viewport.render()
+            if render_source and render_block:
+                self._controller.record_live_model(render_source, render_block)
             # 新导入模型自动成为当前选中（先选择再显示的默认归属）
             self._set_selection(render_source, render_block)
             self.statusBar().showMessage("已渲染成果到 3D 视口", 3000)

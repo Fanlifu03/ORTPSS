@@ -250,6 +250,12 @@ class LoggingService:
         with self._lock:
             self._sinks.append(sink)
 
+    def remove_sink(self, sink: Callable[[str], None]) -> None:
+        """解除已注册的输出目标。"""
+        with self._lock:
+            if sink in self._sinks:
+                self._sinks.remove(sink)
+
     def set_console(self, enabled: bool) -> None:
         """启用 / 停用控制台输出。"""
         with self._lock:

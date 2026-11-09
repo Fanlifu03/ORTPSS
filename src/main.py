@@ -18,13 +18,13 @@ Library\\bin 加入 DLL 搜索路径，避免 numpy BLAS/LAPACK 延迟加载致�
 运行方式（3D 视口实时渲染）：
     python src/main.py
 
-可选演示场景：
-    set ORTPSS_DEMO_SCENE=1
-    python src/main.py
+隔离的界面预览：
+    python src/main.py --ui-preview
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 from types import SimpleNamespace
@@ -68,12 +68,7 @@ def _setup_dll_search_paths() -> None:
 _setup_dll_search_paths()
 
 from business.business_scheduler import BusinessScheduler
-from core.dynamic_memory.manager.dynamic_memory_manager import DynamicMemoryManager
-from core.external_dynamic_memory_manager.external_dynamic_memory_manager import (
-    ExternalDynamicMemoryManager,
-)
-from core.memory_manager.memory_manager import MemoryManager
-from core.static_memory.manager.static_memory_manager import StaticMemoryManager
+from business.modules.ui_shell import register_ui_handlers
 from interaction.input.file_handler import FileHandler
 from interaction.input.input_interactor import InputInteractor
 from interaction.input.throttle_coalescer import ThrottleCoalescer
@@ -82,7 +77,6 @@ from interaction.output.display import Display
 from interaction.output.file_writer import FileWriter
 from interaction.output.output_interactor import OutputInteractor
 from logging_service import INFO, LoggingService
-from service.service_manager import ServiceManager
 
 
 def _on_file_open(sig: dict, biz: Any, log_svc: Any) -> bool:
@@ -106,6 +100,14 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     上下文包含：log_svc / svc / biz / interactor / throttle / file_handler
     / viewport / output / display / file_writer 等组件引用。
     """
+    from core.dynamic_memory.manager.dynamic_memory_manager import DynamicMemoryManager
+    from core.external_dynamic_memory_manager.external_dynamic_memory_manager import (
+        ExternalDynamicMemoryManager,
+    )
+    from core.memory_manager.memory_manager import MemoryManager
+    from core.static_memory.manager.static_memory_manager import StaticMemoryManager
+    from service.service_manager import ServiceManager
+
     # ---- 层外：日志服务（一份日志看全局，注入四层） ----
     log_svc = LoggingService(level=INFO, console=True, file_path=log_file)
 
@@ -145,6 +147,7 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
         display=display, file_writer=file_writer, log_service=log_svc
     )
     biz.set_output_interactor(output)
+    _register_workbench_handlers(biz, "normal")
 
     # 注册交互层信号的业务模块处理器
     biz.register_handler(
@@ -178,6 +181,40 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     )
 
 
+def _register_workbench_handlers(biz: BusinessScheduler, mode: str) -> None:
+    from interaction.gui.actions import ACTION_SPECS
+
+    unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"]
+    legacy = [spec.action_id for spec in ACTION_SPECS if spec.route == "legacy"]
+    register_ui_handlers(biz, unsupported, legacy, mode=mode)
+
+
+def build_preview_context() -> SimpleNamespace:
+    """沿同一成果通路回传固定样例，不创建内存管理器、服务池或文件写入器。"""
+    from business.modules.ui_preview import PreviewSceneHandler
+    from core.contracts.ui_messages import PREVIEW_SCENE_ACTION
+
+    log_svc = LoggingService(level=INFO, console=True)
+    biz = BusinessScheduler(log_service=log_svc)
+    interactor = InputInteractor(sink=biz.acquisition.receive, log_service=log_svc)
+    display = Display(log_service=log_svc)
+    output = OutputInteractor(display=display, log_service=log_svc)
+    biz.set_output_interactor(output)
+    _register_workbench_handlers(biz, "preview")
+    biz.register_handler(PREVIEW_SCENE_ACTION, PreviewSceneHandler(reply_sink=biz.on_result))
+    return SimpleNamespace(
+        log_svc=log_svc,
+        svc=None,
+        biz=biz,
+        interactor=interactor,
+        throttle=None,
+        file_handler=None,
+        viewport=None,
+        output=output,
+        display=display,
+    )
+
+
 def _blas_ready() -> bool:
     """探测 numpy 线性代数库（BLAS/LAPACK）是否可用（子进程试探）。
 
@@ -200,22 +237,25 @@ def _blas_ready() -> bool:
     return result.returncode == 0
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     """启动 ORTPSS GUI 应用（带启动错误诊断，避免静默退出）。"""
     import traceback
 
-    app = None
+    parser = argparse.ArgumentParser(description="ORTPSS 工作台")
+    parser.add_argument("--ui-preview", action="store_true", help="启动隔离的界面预览")
+    args = parser.parse_args(argv)
+    app = ctx = None
     try:
-        from PySide6.QtWidgets import QApplication, QMessageBox
+        from PySide6.QtWidgets import QApplication
 
         from interaction.gui.main_window import MainWindow
 
-        app = QApplication(sys.argv)
+        app = QApplication([sys.argv[0]])
         app.setApplicationName("ORTPSS")
 
         # BLAS/LAPACK 自检：不可用时 PCA 等线性代数运算会致命崩溃
         # （进程级异常无法捕获），提前给出明确提示而非导入时静默退出
-        if not _blas_ready():
+        if not args.ui_preview and not _blas_ready():
             raise RuntimeError(
                 "numpy 线性代数库（BLAS/LAPACK）不可用。\n\n"
                 "原因通常是未激活 conda 环境直接运行 python。\n"
@@ -223,7 +263,7 @@ def main() -> int:
                 "然后再运行: python src/main.py"
             )
 
-        ctx = build_app_context()
+        ctx = build_preview_context() if args.ui_preview else build_app_context()
         window = MainWindow(
             log_service=ctx.log_svc,
             business=ctx.biz,
@@ -232,6 +272,7 @@ def main() -> int:
             display=ctx.display,
             file_handler=ctx.file_handler,
             viewport_interaction=ctx.viewport,
+            mode="preview" if args.ui_preview else "normal",
         )
         window.show()
         ctx.log_svc.info(
@@ -239,10 +280,7 @@ def main() -> int:
             window="MainWindow",
             platform=str(app.platformName()),
         )
-        code = app.exec()
-        ctx.svc.stop()
-        ctx.throttle.stop()
-        return code
+        return app.exec()
     except Exception as e:  # noqa: BLE001
         detail = f"启动失败: {e}\n\n{traceback.format_exc()}"
         print(detail, file=sys.stderr)
@@ -262,6 +300,14 @@ def main() -> int:
         except Exception:  # noqa: BLE001
             print("警告: 无法弹出错误对话框", file=sys.stderr)
         return 1
+    finally:
+        if ctx is not None:
+            ctx.display.set_sink(None)
+            if ctx.throttle is not None:
+                ctx.throttle.stop()
+            if ctx.svc is not None:
+                ctx.svc.stop()
+            ctx.log_svc.close()
 
 
 if __name__ == "__main__":

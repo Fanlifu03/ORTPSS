@@ -116,6 +116,7 @@ class ViewportWidget(QWidget):
         super().__init__(parent)
         self._vi = viewport_interaction
         self._interactor: Any | None = None
+        self._closing = False
         self._lock = threading.RLock()
         self._models: dict[str, dict] = {}      # 模型注册表：source -> {actor, block, mesh}
         self._result_actor: Any | None = None   # 最近一次添加的模型 actor（尺度兜底）
@@ -129,7 +130,6 @@ class ViewportWidget(QWidget):
         self._hover_actor: Any = None            # 当前悬停的三维球手柄
         self._drag_feedback_callback: Callable[[str], None] | None = None  # 拖拽实时读数（状态栏）
         self._gizmo_parts: dict[Any, tuple] = {}  # 三维球部件身份：actor -> (mode, axis)
-        self._gizmo_mesh_ids: set[int] = set()   # 三维球网格 id（mesh 拾取忽略）
         self._pca_center: Any = None             # 当前三维球质心（拖拽锚点）
         self._drag: dict | None = None           # 拖拽会话（GUI 线程独占，None=非拖拽）
         self._pose_edit_active = False           # 位姿编辑会话（仅会话内三维球可拖拽，其余时间视角操作零影响）
@@ -195,11 +195,12 @@ class ViewportWidget(QWidget):
 
     def _safe_setup_base_scene(self) -> None:
         """窗口显示且渲染上下文就绪后安全添加基础场景（常显原点标志）。"""
-        if self._interactor is None:
+        if self._interactor is None or self._closing:
             return
         if not self.isVisible():
             # 窗口尚未显示：稍后重试
-            QTimer.singleShot(300, self._safe_setup_base_scene)
+            if not self._closing:
+                QTimer.singleShot(300, self._safe_setup_base_scene)
             return
         self._ensure_origin_marker()
         self._interactor.render()
@@ -311,6 +312,7 @@ class ViewportWidget(QWidget):
         try:
             plotter.enable_mesh_picking(
                 callback=self._on_picked,
+                use_actor=True,
                 show=False,  # 不用 pyvista 自带高亮，联动高亮统一走 highlight_result（包围盒）
                 left_clicking=True,  # 左键直接拾取（默认 False，需改键）
                 show_message=False,  # 关闭 pyvista 默认英文提示
@@ -320,21 +322,17 @@ class ViewportWidget(QWidget):
         except Exception:  # noqa: BLE001 — pyvista 版本差异
             pass
 
-    def _on_picked(self, picked_mesh: Any) -> None:
-        """视口拾取到模型：按注册表定位（source, block）回调（面板选中对应行）。"""
+    def _on_picked(self, picked_actor: Any) -> None:
+        """通过拾取到的 actor 定位注册模型，区分共享几何的对象。"""
+        if picked_actor is None:
+            return
         with self._lock:
             callback = self._pick_callback
-            if id(picked_mesh) in self._gizmo_mesh_ids:
-                return  # 三维球部件拾取由拖拽交互处理，不作为模型选中
             source = block = None
             for name, meta in self._models.items():
-                if meta.get("mesh") is picked_mesh:
+                if meta.get("actor") == picked_actor:
                     source, block = name, meta.get("block")
                     break
-            if source is None:  # 兜底：最近一次添加的模型
-                source = self._current_source
-                meta = self._models.get(source) if source is not None else None
-                block = meta.get("block") if meta else None
         if source is not None and callback is not None:
             callback(source, block)
 
@@ -344,6 +342,27 @@ class ViewportWidget(QWidget):
         """设置拾取回调（视口选中模型 -> 面板联动；参数 source, block）。"""
         with self._lock:
             self._pick_callback = callback
+
+    def remove_model(self, source: str) -> None:
+        """Remove a registered model actor and its stale selection state."""
+        with self._lock:
+            meta = self._models.pop(source, None)
+            actor = meta.get("actor") if meta else None
+            plotter = self._interactor
+            if self._selected_source == source:
+                self._selected_source = None
+                self._selected_block = None
+            if self._result_actor is actor:
+                self._result_actor = None
+            if self._current_source == source:
+                self._current_source = next(iter(self._models), None)
+        if actor is not None and plotter is not None:
+            try:
+                plotter.remove_actor(actor)
+            except Exception:  # noqa: BLE001
+                pass
+        if self._selected_source is None:
+            self._show_bbox(plotter, None)
 
     def set_selected_model(self, source: str | None) -> None:
         """选中模型：显示其包围盒线框（多模型间互斥高亮）；None 取消高亮。"""
@@ -389,6 +408,7 @@ class ViewportWidget(QWidget):
                 color=(1.0, 0.45, 0.0),
                 line_width=2,
                 name="selected_bbox",
+                pickable=False,
             )
         except Exception:  # noqa: BLE001 — actor 已被移除等
             pass
@@ -504,7 +524,6 @@ class ViewportWidget(QWidget):
                 self._pca_ball_actors.append(arrow_actor)
                 self._gizmo_parts[arrow_actor] = ("translate_axis", unit, arrow_len)
                 self._gizmo_colors[arrow_actor] = color
-                self._gizmo_mesh_ids.add(id(arrow))
                 # 旋转环（绕主轴旋转手柄，环面垂直于主轴）
                 ring = _make_ring(center, unit, ring_R, ring_r)
                 ring_actor = plotter.add_mesh(
@@ -513,7 +532,6 @@ class ViewportWidget(QWidget):
                 self._pca_ball_actors.append(ring_actor)
                 self._gizmo_parts[ring_actor] = ("rotate", unit, ring_R)
                 self._gizmo_colors[ring_actor] = color
-                self._gizmo_mesh_ids.add(id(ring))
             # 中心球（自由平面平移手柄）
             sphere = pv.Sphere(radius=0.05 * diag, center=center)
             sphere_actor = plotter.add_mesh(
@@ -523,7 +541,6 @@ class ViewportWidget(QWidget):
             self._pca_ball_actors.append(sphere_actor)
             self._gizmo_parts[sphere_actor] = ("translate_free", None, 0.05 * diag)
             self._gizmo_colors[sphere_actor] = (1.0, 0.8, 0.0)
-            self._gizmo_mesh_ids.add(id(sphere))
             self._last_pca_drawn = pca
         except Exception:  # noqa: BLE001 — 数据异常 / 无 GL 等
             with self._lock:
@@ -539,7 +556,6 @@ class ViewportWidget(QWidget):
             self._gizmo_parts = {}
             self._gizmo_colors = {}
             self._hover_actor = None
-            self._gizmo_mesh_ids = set()
             self._pca_center = None
         if plotter is None:
             return
@@ -1033,4 +1049,28 @@ class ViewportWidget(QWidget):
             plotter.reset_camera()
         except Exception:  # noqa: BLE001
             pass
+
+    def focus_model(self, source: str) -> bool:
+        """Fit the camera to a single visible registered model."""
+        with self._lock:
+            actor = self._models.get(source, {}).get("actor")
+            plotter = self._interactor
+        if plotter is None or actor is None or not actor.GetVisibility():
+            return False
+        plotter.reset_camera(bounds=actor.GetBounds())
+        return True
+
+    def closeEvent(self, event: Any) -> None:
+        """Stop deferred scene setup before QtInteractor teardown."""
+        if self._closing:
+            event.accept()
+            return
+        self._closing = True
+        interactor = self._interactor
+        if interactor is not None:
+            try:
+                interactor.close()
+            except Exception:  # noqa: BLE001
+                pass
+        super().closeEvent(event)
 
