@@ -4,7 +4,7 @@
 - 核心区：MemoryManager（静态 / 动态 / 外部动态内存管理器）
 - 服务层：ServiceManager（调度授权 + 线程处理器）
 - 业务层：BusinessScheduler（信号分发 + 成果输出）
-- 交互层：InputInteractor / ThrottleCoalescer / FileHandler / ViewportInteraction
+- 交互层：InputInteractor / ThrottleCoalescer / FileHandler
           / OutputInteractor / Display / FileWriter
 - 层外：LoggingService（一份日志看全局，注入四层）
 - GUI：MainWindow（菜单 / 工具栏 / 3D 视口 / 状态栏 / 资源监控面板停靠）
@@ -69,10 +69,10 @@ _setup_dll_search_paths()
 
 from business.business_scheduler import BusinessScheduler
 from business.modules.ui_shell import register_ui_handlers
+from core.runtime_cpu import available_cpu_count
 from interaction.input.file_handler import FileHandler
 from interaction.input.input_interactor import InputInteractor
 from interaction.input.throttle_coalescer import ThrottleCoalescer
-from interaction.input.viewport_interaction import ViewportInteraction
 from interaction.output.display import Display
 from interaction.output.file_writer import FileWriter
 from interaction.output.output_interactor import OutputInteractor
@@ -94,11 +94,13 @@ def _on_file_open(sig: dict, biz: Any, log_svc: Any) -> bool:
     return True
 
 
-def build_app_context(log_file: str | None = None) -> SimpleNamespace:
+def build_app_context(
+    log_file: str | None = None, *, max_workers: int | None = None,
+) -> SimpleNamespace:
     """装配四层架构 + 层外日志服务，返回应用上下文。
 
     上下文包含：log_svc / svc / biz / interactor / throttle / file_handler
-    / viewport / output / display / file_writer 等组件引用。
+    / output / display / file_writer 等组件引用。
     """
     from core.dynamic_memory.manager.dynamic_memory_manager import DynamicMemoryManager
     from core.external_dynamic_memory_manager.external_dynamic_memory_manager import (
@@ -121,7 +123,7 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     mm.set_external_dynamic_memory_manager(ext)
 
     # ---- 服务层 ----
-    svc = ServiceManager(memory_manager=mm, log_service=log_svc, max_workers=4)
+    svc = ServiceManager(memory_manager=mm, log_service=log_svc, max_workers=max_workers)
     svc.start()
 
     # ---- 业务层 ----
@@ -135,27 +137,20 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
     throttle = ThrottleCoalescer(
         interval=0.05, sink=biz.acquisition.receive, log_service=log_svc
     )
-    throttle.start()  # 启动定时下发线程（文件 / 视口信号经节流后进入业务层）
+    throttle.start()  # 启动定时下发线程（节流文件 / 资源监控等信号）
     interactor = InputInteractor(
         throttle_coalescer=throttle, sink=biz.acquisition.receive, log_service=log_svc
     )
     file_handler = FileHandler(input_interactor=interactor, log_service=log_svc)
-    viewport = ViewportInteraction(input_interactor=interactor, log_service=log_svc)
     file_writer = FileWriter(log_service=log_svc)
     display = Display(log_service=log_svc)
     output = OutputInteractor(
         display=display, file_writer=file_writer, log_service=log_svc
     )
     biz.set_output_interactor(output)
+    svc.set_task_event_callback(biz.on_result)
     _register_workbench_handlers(biz, "normal")
 
-    # 注册交互层信号的业务模块处理器
-    biz.register_handler(
-        "viewport",
-        lambda sig: log_svc.info(
-            "viewport_event", x=sig.get("x"), y=sig.get("y"), event=sig.get("event")
-        ),
-    )
     # 文件打开 / 导入：统一 file_open 链路，按 file_type 分发（STL 经服务层）
     biz.register_handler(
         "file_open",
@@ -174,7 +169,6 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
         interactor=interactor,
         throttle=throttle,
         file_handler=file_handler,
-        viewport=viewport,
         output=output,
         display=display,
         file_writer=file_writer,
@@ -182,11 +176,15 @@ def build_app_context(log_file: str | None = None) -> SimpleNamespace:
 
 
 def _register_workbench_handlers(biz: BusinessScheduler, mode: str) -> None:
+    from business.modules.ui_operations import workbench_operations
     from interaction.gui.actions import ACTION_SPECS
 
-    unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"]
+    unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"] + ["model.transform"]
     legacy = [spec.action_id for spec in ACTION_SPECS if spec.route == "legacy"]
-    register_ui_handlers(biz, unsupported, legacy, mode=mode)
+    register_ui_handlers(
+        biz, unsupported, legacy, mode=mode,
+        connected_handlers=workbench_operations(biz) if mode == "normal" else None,
+    )
 
 
 def build_preview_context() -> SimpleNamespace:
@@ -209,13 +207,12 @@ def build_preview_context() -> SimpleNamespace:
         interactor=interactor,
         throttle=None,
         file_handler=None,
-        viewport=None,
         output=output,
         display=display,
     )
 
 
-def _blas_ready() -> bool:
+def _check_blas() -> None:
     """探测 numpy 线性代数库（BLAS/LAPACK）是否可用（子进程试探）。
 
     未激活 conda 环境时 BLAS DLL 延迟加载失败会以进程级致命异常崩溃
@@ -232,9 +229,49 @@ def _blas_ready() -> bool:
             timeout=30,
             check=False,  # 探测：以 returncode 判定，非零属预期
         )
-    except (OSError, subprocess.SubprocessError):  # 创建失败 / 超时等，按不可用处理
-        return False
-    return result.returncode == 0
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"BLAS/LAPACK 自检超过 30 秒。解释器 {sys.executable}") from exc
+    except OSError as exc:
+        raise RuntimeError(f"无法启动 BLAS/LAPACK 自检。解释器 {sys.executable}") from exc
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", errors="replace").strip()
+        message = (
+            f"numpy 线性代数库（BLAS/LAPACK）自检失败，退出码 {result.returncode}。\n"
+            f"解释器 {sys.executable}\n"
+            "可先执行 conda activate robot_sim，再运行 python src/main.py。"
+        )
+        if detail:
+            message += f"\n子进程 stderr\n{detail[-2000:]}"
+        raise RuntimeError(message)
+
+
+def _positive_int(value: str) -> int:
+    result = int(value)
+    if result < 1:
+        raise argparse.ArgumentTypeError("必须是正整数")
+    return result
+
+
+def _configure_native_threads(cpus: int, workers: int, blas_threads: int | None) -> None:
+    """Budget native math threads before importing NumPy or initializing VTK."""
+    budget = str(blas_threads if blas_threads is not None else max(1, cpus // workers))
+    for setting in ("OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "BLIS_NUM_THREADS", "OMP_NUM_THREADS"):
+        if blas_threads is None:
+            os.environ.setdefault(setting, budget)
+        else:
+            os.environ[setting] = budget
+    os.environ.setdefault("VTK_SMP_MAX_THREADS", str(cpus))
+
+
+def _vtk_cpu_backend() -> dict[str, Any]:
+    from vtkmodules.vtkCommonCore import vtkSMPTools
+
+    if vtkSMPTools.GetBackend() == "Sequential" and "VTK_SMP_BACKEND_IN_USE" not in os.environ:
+        vtkSMPTools.SetBackend("STDThread")
+    return {
+        "vtk_backend": vtkSMPTools.GetBackend(),
+        "vtk_threads": vtkSMPTools.GetEstimatedNumberOfThreads(),
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -243,7 +280,20 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="ORTPSS 工作台")
     parser.add_argument("--ui-preview", action="store_true", help="启动隔离的界面预览")
+    parser.add_argument("--workers", type=_positive_int, help="服务线程数，覆盖 ORTPSS_WORKERS")
+    parser.add_argument("--blas-threads", type=_positive_int, help="单项任务的 BLAS 线程预算，覆盖 ORTPSS_BLAS_THREADS")
     args = parser.parse_args(argv)
+    cpus = available_cpu_count()
+    if args.workers is not None:
+        workers = args.workers
+    elif os.environ.get("ORTPSS_WORKERS"):
+        workers = _positive_int(os.environ["ORTPSS_WORKERS"])
+    else:
+        workers = cpus
+    blas_threads = args.blas_threads
+    if blas_threads is None and os.environ.get("ORTPSS_BLAS_THREADS"):
+        blas_threads = _positive_int(os.environ["ORTPSS_BLAS_THREADS"])
+    _configure_native_threads(cpus, workers, blas_threads)
     app = ctx = None
     try:
         from PySide6.QtWidgets import QApplication
@@ -255,15 +305,14 @@ def main(argv: list[str] | None = None) -> int:
 
         # BLAS/LAPACK 自检：不可用时 PCA 等线性代数运算会致命崩溃
         # （进程级异常无法捕获），提前给出明确提示而非导入时静默退出
-        if not args.ui_preview and not _blas_ready():
-            raise RuntimeError(
-                "numpy 线性代数库（BLAS/LAPACK）不可用。\n\n"
-                "原因通常是未激活 conda 环境直接运行 python。\n"
-                "请先执行: conda activate robot_sim\n"
-                "然后再运行: python src/main.py"
-            )
+        if not args.ui_preview:
+            _check_blas()
 
-        ctx = build_preview_context() if args.ui_preview else build_app_context()
+        try:
+            vtk_cpu = _vtk_cpu_backend()
+        except ImportError:
+            vtk_cpu = {"vtk_backend": "unavailable"}
+        ctx = build_preview_context() if args.ui_preview else build_app_context(max_workers=workers)
         window = MainWindow(
             log_service=ctx.log_svc,
             business=ctx.biz,
@@ -271,8 +320,15 @@ def main(argv: list[str] | None = None) -> int:
             output_interactor=ctx.output,
             display=ctx.display,
             file_handler=ctx.file_handler,
-            viewport_interaction=ctx.viewport,
             mode="preview" if args.ui_preview else "normal",
+        )
+        ctx.log_svc.info(
+            "runtime_parallelism", logical_cpus=cpus, service_workers=0 if args.ui_preview else workers,
+            openblas_budget=os.environ["OPENBLAS_NUM_THREADS"],
+            mkl_budget=os.environ["MKL_NUM_THREADS"],
+            blis_budget=os.environ["BLIS_NUM_THREADS"],
+            omp_budget=os.environ["OMP_NUM_THREADS"],
+            vtk_smp_max_threads=os.environ["VTK_SMP_MAX_THREADS"], **vtk_cpu,
         )
         window.show()
         ctx.log_svc.info(
@@ -284,6 +340,11 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as e:  # noqa: BLE001
         detail = f"启动失败: {e}\n\n{traceback.format_exc()}"
         print(detail, file=sys.stderr)
+        if ctx is not None and getattr(ctx, "log_svc", None) is not None:
+            try:
+                ctx.log_svc.error("startup_failed", error=detail)
+            except Exception:  # noqa: BLE001
+                pass
         # 将崩溃详情写入文件，便于无终端场景下定位
         try:
             crash_path = os.path.join(os.path.dirname(_SRC_DIR), "crash.log")

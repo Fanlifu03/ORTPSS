@@ -38,16 +38,20 @@ class UnavailableFeatureHandler:
         *,
         source: str = "live",
         message: str = NOT_CONNECTED,
+        reason_code: str = "not_connected",
+        status: str = "not_connected",
     ) -> None:
         self._reply_sink = reply_sink
         self._source = source
         self._message = message
+        self._reason_code = reason_code
+        self._status = status
 
     def __call__(self, signal: dict) -> bool:
         try:
             reply = reply_to(
-                signal, status="not_connected", source=self._source,
-                reason_code="not_connected", message=self._message,
+                signal, status=self._status, source=self._source,
+                reason_code=self._reason_code, message=self._message,
             )
         except (TypeError, ValueError):
             return False
@@ -61,23 +65,37 @@ def register_ui_handlers(
     legacy_action_ids: Iterable[str],
     *,
     mode: str,
+    connected_handlers: dict | None = None,
 ) -> None:
     preview = mode == "preview"
     source = "sample" if preview else "live"
     unavailable = UnavailableFeatureHandler(biz.on_result, source=source)
     preview_disabled = UnavailableFeatureHandler(
         biz.on_result, source=source, message=PREVIEW_LEGACY_DISABLED,
+        reason_code="preview_disabled",
     )
     capabilities = []
     for action_id in unsupported_action_ids:
-        biz.register_handler(action_id, unavailable)
-        capabilities.append(Capability(action_id, False, "not_connected", NOT_CONNECTED))
+        handler = None if preview else (connected_handlers or {}).get(action_id)
+        biz.register_handler(action_id, handler or unavailable)
+        capabilities.append(
+            Capability(action_id, True) if handler
+            else Capability(action_id, False, "not_connected", NOT_CONNECTED)
+        )
     for action_id in legacy_action_ids:
+        # Legacy GUI actions remain local, but direct gateway submission is
+        # explicitly rejected here rather than leaking into the service layer.
+        local_only = UnavailableFeatureHandler(
+            biz.on_result, source=source, status="rejected", reason_code="local_only",
+            message="该入口由本地界面处理，不能通过命令网关执行。",
+        )
+        biz.register_handler(action_id, preview_disabled if preview else local_only)
         if preview:
-            biz.register_handler(action_id, preview_disabled)
             capabilities.append(Capability(action_id, False, "preview_disabled", PREVIEW_LEGACY_DISABLED))
         else:
-            capabilities.append(Capability(action_id, True))
+            capabilities.append(Capability(
+                action_id, False, "local_only", "该入口由本地界面处理，不能通过命令网关执行。",
+            ))
     if not preview:
         biz.register_handler(PREVIEW_SCENE_ACTION, unavailable)
 

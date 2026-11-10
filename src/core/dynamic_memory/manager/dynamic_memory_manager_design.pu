@@ -27,17 +27,12 @@ package "动态内存管理器 DynamicMemoryManager" as DynMem_Manager #D7E7F8 {
         component "静态内存访问\nStaticAccess" as Dyn_Static
     }
 
-    package "变更历史" as History #E8F0FE {
-        component "变更记录器\nChangeRecorder" as Dyn_History
-    }
-
     component "分配完成通知\nNotifySignal" as Dyn_Notify
 }
 
 ' ===================== 协作对象 =====================
 package "动态内存 (DynamicMemory)" as DynMem #E9F7EF {
     component "动态内存块 (多个)\nDynamicMemoryBlock" as Compute_DynBlock
-    component "历史管理器\nHistoryManager" as DynMem_History
 }
 
 package "静态内存 (StaticMemory)" as StaticMem #E9F7EF {
@@ -68,9 +63,6 @@ Dyn_Static --> Static_Manager : 申请同意
 Static_Manager --> Dyn_Static : 同意
 Dyn_Static --> Static_Block : 读写(经同意)
 
-' --- 变更历史 ---
-Dyn_History --> DynMem_History : 记录修改情况
-
 ' --- 分配完成通知 ---
 Dyn_Notify --> Core_Signal : 分配完成信号
 
@@ -91,12 +83,6 @@ note bottom of StaticAcc
   **静态内存访问**
   动态内存管理器读写静态内存块前
   需先经静态内存管理器「申请同意」
-end note
-
-note bottom of History
-  **变更历史**
-  每次写入动态内存块时，
-  变更记录器将修改情况记录到历史管理器
 end note
 
 @enduml

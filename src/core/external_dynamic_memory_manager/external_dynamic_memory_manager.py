@@ -16,6 +16,8 @@ from typing import Any, Callable
 class ExternalDynamicMemoryManager:
     """外部动态内存管理器。"""
 
+    _TERMINAL_LIMIT = 128
+
     def __init__(self, dynamic_memory_manager: Any | None = None) -> None:
         self._lock = threading.RLock()
         self._dyn_mgr = dynamic_memory_manager  # DynamicMemoryManager 实例
@@ -51,6 +53,7 @@ class ExternalDynamicMemoryManager:
             dyn_mgr = self._dyn_mgr
             if dyn_mgr is None:
                 return False
+            self._tasks.pop(task_id, None)
             self._tasks[task_id] = {"block_name": block_name, "status": "allocating"}
         self.allocate(block_name)
         return True
@@ -74,9 +77,13 @@ class ExternalDynamicMemoryManager:
     def _on_allocated(self, block_id: str) -> None:
         """分配完成回调：更新任务状态为已分配。"""
         with self._lock:
-            for task in self._tasks.values():
+            for task in reversed(tuple(self._tasks.values())):
                 if task["block_name"] == block_id:
                     task["status"] = "allocated"
+                    break
+            terminal = [key for key, value in self._tasks.items() if value["status"] != "allocating"]
+            for key in terminal[:-self._TERMINAL_LIMIT]:
+                self._tasks.pop(key, None)
 
     # ------------------------------------------------------------------
     # 返回结果（外部动态内存管理器 -> 服务管理器）

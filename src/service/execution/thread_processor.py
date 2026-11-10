@@ -16,6 +16,8 @@ import threading
 from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable
 
+from core.runtime_cpu import available_cpu_count
+
 
 class ThreadProcessor:
     """线程处理器：基于线程池的统一异步执行器。"""
@@ -29,8 +31,9 @@ class ThreadProcessor:
         self._lock = threading.RLock()
         self._dyn_mgr = dynamic_memory_manager   # DynamicMemoryManager
         self._log_service = log_service
-        self._max_workers = max_workers
+        self._max_workers = available_cpu_count() if max_workers is None else max_workers
         self._executor: ThreadPoolExecutor | None = None
+        self._control_executor: ThreadPoolExecutor | None = None
 
     # ------------------------------------------------------------------
     # 属性
@@ -40,10 +43,10 @@ class ThreadProcessor:
     def running(self) -> bool:
         """线程池是否在运行。"""
         with self._lock:
-            return self._executor is not None
+            return self._executor is not None and self._control_executor is not None
 
     @property
-    def max_workers(self) -> int | None:
+    def max_workers(self) -> int:
         """线程池容量上限。"""
         return self._max_workers
 
@@ -60,13 +63,20 @@ class ThreadProcessor:
                 max_workers=self._max_workers,
                 thread_name_prefix="ortpss-svc",
             )
+            self._control_executor = ThreadPoolExecutor(
+                max_workers=max(2, min(4, self._max_workers)),
+                thread_name_prefix="ortpss-control",
+            )
 
     def stop(self, wait: bool = True, cancel_futures: bool = False) -> None:
         """停止线程池。"""
         with self._lock:
             executor, self._executor = self._executor, None
+            control, self._control_executor = self._control_executor, None
         if executor is not None:
             executor.shutdown(wait=wait, cancel_futures=cancel_futures)
+        if control is not None:
+            control.shutdown(wait=wait, cancel_futures=cancel_futures)
 
     # ------------------------------------------------------------------
     # 任务提交
@@ -76,6 +86,14 @@ class ThreadProcessor:
         """提交异步任务，返回 Future。"""
         with self._lock:
             executor = self._executor
+        if executor is None:
+            raise RuntimeError("thread processor is not running; call start() first")
+        return executor.submit(fn, *args, **kwargs)
+
+    def submit_control(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Future:
+        """Submit short reads, writes, and control/release work on reserved workers."""
+        with self._lock:
+            executor = self._control_executor
         if executor is None:
             raise RuntimeError("thread processor is not running; call start() first")
         return executor.submit(fn, *args, **kwargs)

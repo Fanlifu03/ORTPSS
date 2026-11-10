@@ -2,7 +2,7 @@
 
 日期：2026-11-09  
 执行目录：`D:\ORTPSS\ORTPSS-main`  
-状态：第 9 节首批代码已落地。实施规格保留在本文，实测范围与后续工单见[首批验收记录](gui-qa/首批验收.md)。
+状态：第 9 节首批代码已落地，已有日志、任务取消和资源释放已接入工作台。实施规格保留在本文，实测范围与后续工单见[验收记录](gui-qa/首批验收.md)。
 
 ## 1. 本阶段目标与交付边界
 
@@ -153,6 +153,7 @@ D、F 两份目录的 GUI 下 10 个 Python/.ui 文件此前逐项哈希一致�
 | 事件 | `path.event.insert`、`path.event.update`、`path.event.delete` | 绑定点 ID、点上/前/后、事件类型和值、删除确认 | 同上，不发送 IO |
 | 路径块 | `path.offset`、`path.extend`、`path.block.delete` | 方向/距离、选点要求、确认摘要 | 算法/正式应用未接；不把任意平移当成贴面偏移 |
 | 编辑 | `edit.undo`、`edit.redo`、`edit.discard_draft` | 只撤销/重做本界面草稿，区分作用范围 | 本地可用；不承诺撤销已有真实模型变换 |
+| 编辑 | `model.pose.undo`、`model.pose.redo` | 普通模式下操作选中模型的已提交位姿，每个模型最多 32 步 | 复用现有位姿线程和任务终态；适用于可逆变换 |
 | 视图 | `view.fit`、`view.reset_camera`、`view.locate_selection` | 相机适配、重置、选中定位 | 有可视对象时真实可用 |
 | 视图 | `view.layers`、`view.properties`、`view.path_table`、`view.tasks`、`view.logs`、`view.reset_layout` | 面板显隐、默认布局恢复、布局状态 | 本地可用 |
 | 原有视图 | 资源监控、显示三维球、编辑 PCA | 原 objectName 与既有入口保留 | 正常模式保持；预览模式不调用真实内存/变换 |
@@ -160,6 +161,7 @@ D、F 两份目录的 GUI 下 10 个 Python/.ui 文件此前逐项哈希一致�
 | 导出 | `export.settings` | 路径、参考坐标（默认工件）、人员/日期/注释、格式版本 | 设置暂存在界面草稿 |
 | 导出 | `export.preview`、`export.execute` | 多方案选择、字段摘要、错误定位、未接入说明 | 样例文本预览可用；正式写文件未接且被拦截 |
 | 任务 | `task.details`、`task.cancel` | 详情/错误定位；取消按钮及取消中状态 | 详情可用；真实取消依赖能力，不假报已取消 |
+| 诊断 | `resource.release` | 按动态内存块 ID 确认释放，成功后同步移除模型、属性和选择 | 普通模式可用；忙碌块等待当前任务结束，预览隔离 |
 | 帮助/设置 | `help.about`、`help.workflow`、`settings.preferences` | 版本信息、工作流说明、显示偏好 | 本地可用；只保存界面偏好，不保存业务工程 |
 | 用户 | `account.login`、`account.session` | 登录/会话界面和未接入说明，不内置默认密码 | 认证未接；样例角色不能成为真实授权 |
 
@@ -281,7 +283,7 @@ for action_id in unsupported_action_ids:
 
 ### GUI-07：任务、诊断与日志
 
-- [ ] 接入现有 LogPanel；任务表与错误详情统一使用 request/task ID。
+- [x] 接入现有 LogPanel；任务表与错误详情统一使用 request/task ID。
 - [ ] 用固定场景展示第 6.2 节的状态、取消中、失败定位、过期结果和缺失进度。
 - [ ] 新 typed 消息跨 Qt 信号进入 GUI 线程；处理终态重复/乱序和旧 generation，不激活旧结果。
 - 依赖：GUI-01/02/03。落点：task_model/task_panel/controller、日志装配。

@@ -78,6 +78,20 @@ class ModuleInteraction:
             handler = self._handlers.get(kind)
         if handler is not None:
             return bool(handler(signal))
+        # UI gateway commands must always receive a deterministic business reply.
+        # Keep the historic low-level service signal path for internal callers.
+        request = signal.get("request")
+        if isinstance(request, dict):
+            from business.modules.ui_shell import reply_to
+            try:
+                reply = reply_to(
+                    signal, status="rejected", source="sample" if request.get("mode") == "preview" else "live",
+                    reason_code="unknown_ui_command", message="未知的工作台命令。",
+                )
+            except (TypeError, ValueError):
+                return False
+            self.on_result(reply)
+            return False
         # 未由模块处理 -> 转发到服务调度器
         params = {k: v for k, v in signal.items() if k not in ("task_id", "kind")}
         return self.forward(task_id, kind, **params)

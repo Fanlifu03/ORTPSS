@@ -25,7 +25,10 @@ def compute_pca(mesh: Any) -> dict | None:
         if vertices.shape[0] < 3:
             return None
         center = vertices.mean(axis=0)
-        values, vectors = np.linalg.eigh(np.cov((vertices - center).T))
+        centered = vertices - center
+        centered -= centered.mean(axis=0)
+        covariance = (centered.T @ centered) / (len(centered) - 1)
+        values, vectors = np.linalg.eigh(covariance)
         order = np.argsort(values)[::-1]  # eigh 升序 -> 主成分在前
         return {
             "center": center.tolist(),

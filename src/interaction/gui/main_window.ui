@@ -81,6 +81,9 @@
           <string>规划(&amp;N)</string>
         </property>
       </widget>
+      <widget class="QMenu" name="menuEdit">
+        <property name="title"><string>编辑(&amp;D)</string></property>
+      </widget>
       <widget class="QMenu" name="menuPath">
         <property name="title">
           <string>路径(&amp;E)</string>
@@ -117,6 +120,7 @@
         </property>
       </widget>
       <addaction name="menuProject" />
+      <addaction name="menuEdit" />
       <addaction name="menuImport" />
       <addaction name="menuRegion" />
       <addaction name="menuPlanning" />

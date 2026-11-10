@@ -23,7 +23,13 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from concurrent.futures import CancelledError, Future
 from typing import Any
+
+from core.contracts.ui_messages import (
+    POSE_HISTORY_ACTIONS, POSE_REDO_ACTION, POSE_UNDO_ACTION, ResourceSnapshot, TaskEvent,
+)
+from core.contracts.model_messages import PcaUpdated
 
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
@@ -35,6 +41,17 @@ from .memory_access.display_module import DisplayModule
 from .memory_access.memory_read_module import MemoryReadModule
 from .memory_access.memory_write_module import MemoryWriteModule
 from .memory_access.resource_manager import ResourceManager
+
+_LONG_TASK_ACTIONS = {
+    "compute": "compute",
+    "stl_import": "import.workpiece",
+    "model_transform": "model.transform",
+    POSE_UNDO_ACTION: POSE_UNDO_ACTION,
+    POSE_REDO_ACTION: POSE_REDO_ACTION,
+}
+_POSE_STATE_TASKS = {"stl_import", "model_transform", *POSE_HISTORY_ACTIONS}
+_ACTIVE = {"queued", "running", "cancelling"}
+_TERMINAL_TASK_LIMIT = 256
 
 
 class ServiceManager:
@@ -114,6 +131,10 @@ class ServiceManager:
         # 任务登记与协作式取消
         self._tasks: dict[str, dict[str, Any]] = {}
         self._cancel_flags: set[str] = set()
+        self._task_event: Callable[[TaskEvent], None] | None = None
+        self._task_sequence = 0
+        self._resource_revision = 0
+        self._releasing: set[str] = set()
         self._applied_config: dict[str, Any] = {}   # 已生效配置（配置下发）
         # 进度 / 错误回传（-> 业务层）
         self._progress_callbacks: list[Callable[[str, float], None]] = []
@@ -228,38 +249,234 @@ class ServiceManager:
         - "model_transform"   : 模型位姿变换（params: block_name, matrix——16 元素 4x4 行主序）
         - "config_apply"      : 配置下发生效（params: config）
 
-        注：块释放不经信号链（资源管理器为自包含监控功能，不与上层交流；
-        释放由核心层动态内存管理器 deallocate 提供）。
+        - "resource_release" : 经核心层释放动态内存块并回传结果
         """
+        request_context = params.pop("request_context", None)
         if not self.scheduled:
             return False
         handler = self._handlers().get(kind)
         if handler is None:
             self._report_error(task_id, ValueError(f"unknown signal kind: {kind!r}"))
             return False
+        if kind in _LONG_TASK_ACTIONS:
+            return self._submit_long_task(task_id, kind, handler, params, request_context)
+        if kind in {"resource_monitor", "resource_release"}:
+            try:
+                handler(task_id, **params)
+                return True
+            except Exception as exc:
+                self._notify_error(task_id, exc)
+                return False
         with self._lock:
-            self._tasks[task_id] = {"kind": kind, "params": params, "status": "running"}
+            if self._tasks.get(task_id, {}).get("status") in _ACTIVE:
+                return False
+            block = params.get("block_name", "default") if kind in {"allocate", "write"} else None
+            if block and self._block_busy(block):
+                return False
+            self._tasks[task_id] = {
+                "kind": kind, "params": params, "status": "running", "block_name": block,
+                "request_context": dict(request_context or {}),
+            }
+            self._resource_revision += 1
         try:
-            handler(task_id, **params)
+            result = handler(task_id, **params)
+            with self._lock:
+                expected_task = self._tasks.get(task_id)
+            if isinstance(result, Future):
+                with self._lock:
+                    task = self._tasks.get(task_id)
+                    if task is expected_task and task is not None:
+                        task["future"] = result
+                result.add_done_callback(lambda done: self._short_task_done(task_id, done, expected_task))
+            else:
+                self._finish_short_task(task_id, None, expected_task)
         except Exception as e:  # noqa: BLE001
-            self._report_error(task_id, e)
+            self._finish_short_task(task_id, e, expected_task if "expected_task" in locals() else None)
             return False
         return True
 
-    def cancel_signal(self, task_id: str) -> bool:
-        """取消信号：标记协作式取消，中断对应任务。"""
+    def _short_task_done(self, task_id: str, future: Future, expected_task: dict | None = None) -> None:
+        try:
+            future.result()
+        except BaseException as exc:
+            self._finish_short_task(task_id, exc, expected_task)
+        else:
+            self._finish_short_task(task_id, None, expected_task)
+
+    def _finish_short_task(self, task_id: str, error: BaseException | None, expected_task: dict | None = None) -> None:
         with self._lock:
-            if task_id not in self._tasks:
+            task = self._tasks.get(task_id)
+            if task is None or (expected_task is not None and task is not expected_task) or task.get("status") not in _ACTIVE:
+                return
+            task.pop("future", None)
+            task["status"] = "failed" if error else "succeeded"
+            if error is not None:
+                task["error"] = str(error)
+            self._resource_revision += 1
+        if error is not None:
+            self._notify_error(task_id, error)
+        self._prune_tasks()
+        if task["kind"] == "write":
+            self._handle_resource_monitor(task_id)
+
+    def cancel_signal(self, task_id: str) -> bool:
+        """Cancel queued work or request cancellation before the commit boundary."""
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if (
+                not task or task["kind"] not in _LONG_TASK_ACTIONS
+                or task["status"] not in {"queued", "running"} or task.get("committing")
+            ):
                 return False
             self._cancel_flags.add(task_id)
-            self._tasks[task_id]["status"] = "cancelling"
+            task["status"] = "cancelling"
+            event = self._task_snapshot(task_id, task)
+            future = task.get("future")
+        self._publish_task(event)
+        if future is not None:
+            future.cancel()
         self._log("cancel", True)
         return True
 
     def is_cancelled(self, task_id: str) -> bool:
         """判断任务是否已收到取消信号。"""
         with self._lock:
-            return task_id in self._cancel_flags
+            return (
+                task_id in self._cancel_flags
+                or self._tasks.get(task_id, {}).get("status") == "cancelled"
+            )
+
+    def set_task_event_callback(self, callback: Callable[[TaskEvent], None]) -> None:
+        self._task_event = callback
+
+    def _task_snapshot(self, task_id: str, task: dict) -> TaskEvent:
+        self._task_sequence += 1
+        context = task.get("request_context") or {}
+        return TaskEvent(
+            context.get("request_id", task_id), task_id, context.get("project_id"),
+            context.get("ui_generation", 0), context.get("input_version"),
+            self._task_sequence, task["status"],
+            progress=task.get("progress"),
+            diagnostics={
+                "action_id": _LONG_TASK_ACTIONS[task["kind"]],
+                "message": task.get("message", ""),
+                "block": task.get("block_name"),
+                "cancellable": task["status"] in {"queued", "running"} and not task.get("committing"),
+                **task.get("pose_history", {}),
+            },
+        )
+
+    def _publish_task(self, event: TaskEvent) -> None:
+        if self._task_event is not None:
+            self._task_event(event)
+
+    def _block_busy(self, block_name: str) -> bool:
+        return block_name in self._releasing or any(
+            task.get("block_name") == block_name and task["status"] in _ACTIVE
+            for task in self._tasks.values()
+        )
+
+    def _submit_long_task(self, task_id, kind, handler, params, context=None) -> bool:
+        with self._lock:
+            if self._tasks.get(task_id, {}).get("status") in _ACTIVE:
+                return False
+            block_name = params.get("block_name")
+            if kind == "stl_import" and not block_name and params.get("path"):
+                block_name = block_name_for(params["path"])
+            if kind in ("model_transform", *POSE_HISTORY_ACTIONS) and not block_name:
+                block_name = "stl_models"
+            busy = bool(block_name and self._block_busy(block_name))
+            if busy:
+                return False
+            task = {
+                "kind": kind, "params": params, "block_name": block_name,
+                "status": "queued", "message": "", "request_context": dict(context or {}),
+            }
+            self._tasks[task_id] = task
+            self._resource_revision += 1
+            event = self._task_snapshot(task_id, task)
+        self._publish_task(event)
+        try:
+            future = handler(task_id, **params)
+            if future is None:
+                raise RuntimeError("任务未能提交")
+        except Exception as exc:
+            self._finish_long_task(task_id, exc, task)
+            # Admission was published; report setup failure through the task.
+            return True
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None:
+                return False
+            task["future"] = future
+            cancel_pending = task["status"] == "cancelling"
+        future.add_done_callback(lambda result: self._long_task_done(task_id, result, task))
+        if cancel_pending:
+            future.cancel()
+        return True
+
+    def _report_long_task_progress(self, task_id: str, progress: float) -> None:
+        with self._lock:
+            task = self._tasks[task_id]
+            if task["status"] == "cancelling":
+                if progress == 0:
+                    raise CancelledError()
+                return
+            task["status"] = "running"
+            task["progress"] = progress
+            self._resource_revision += 1
+            event = self._task_snapshot(task_id, task)
+        self._publish_task(event)
+        self._report_progress(task_id, progress)
+
+    def _begin_commit(self, task_id: str) -> None:
+        with self._lock:
+            task = self._tasks[task_id]
+            if task["status"] == "cancelling":
+                raise CancelledError()
+            task["committing"] = True
+            event = self._task_snapshot(task_id, task)
+        self._publish_task(event)
+
+    def _long_task_done(self, task_id: str, future: Future, expected_task: dict | None = None) -> None:
+        try:
+            future.result()
+        except BaseException as exc:
+            self._finish_long_task(task_id, exc, expected_task)
+        else:
+            self._finish_long_task(task_id, None, expected_task)
+
+    def _finish_long_task(self, task_id: str, error: BaseException | None, expected_task: dict | None = None) -> None:
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if task is None or (expected_task is not None and task is not expected_task) or task.get("status") not in _ACTIVE:
+                return
+            cancelled = task["status"] == "cancelling" or isinstance(error, CancelledError)
+            status = "cancelled" if cancelled else "failed" if error is not None else "succeeded"
+            if task.pop("allocated_here", False) and status != "succeeded":
+                self._memory_manager.dynamic_memory.deallocate(task["block_name"])
+                self._resource_revision += 1
+            task.pop("future", None)
+            self._cancel_flags.discard(task_id)
+            task["status"] = status
+            self._resource_revision += 1
+            if error is not None and not cancelled:
+                task["message"] = str(error)
+                task["error"] = str(error)
+            if task["kind"] in _POSE_STATE_TASKS and task.get("block_name"):
+                task["pose_history"] = self._model_transform.history_flags(task["block_name"])
+            event = self._task_snapshot(task_id, task)
+        if status == "failed":
+            self._notify_error(task_id, error)
+        self._publish_task(event)
+        self._prune_tasks()
+
+    def _prune_tasks(self) -> None:
+        with self._lock:
+            terminal = [key for key, value in self._tasks.items() if value.get("status") not in _ACTIVE]
+            excess = len(terminal) - _TERMINAL_TASK_LIMIT
+            for key in terminal[:max(0, excess)]:
+                self._tasks.pop(key, None)
 
     # ------------------------------------------------------------------
     # 信号分发（服务管理器 -> 内存访问模块 / 执行模块）
@@ -278,7 +495,10 @@ class ServiceManager:
             "write": self._handle_write,
             "display": self._handle_display,
             "resource_monitor": self._handle_resource_monitor,
+            "resource_release": self._handle_resource_release,
             "model_transform": self._handle_model_transform,
+            POSE_UNDO_ACTION: self._handle_model_transform,
+            POSE_REDO_ACTION: self._handle_model_transform,
             "config_apply": self._handle_config_apply,
         }
 
@@ -288,21 +508,20 @@ class ServiceManager:
         fn: Callable[..., Any],
         args: tuple = (),
         kwargs: dict | None = None,
-    ) -> None:
+    ) -> Future:
         """调度一次性计算（执行模块）。"""
-        self._computation.run_oneshot(
+        return self._computation.run_oneshot(
             self._requester,
             task_id,
             fn,
             *args,
-            on_progress=self._report_progress,
-            on_error=self._report_error,
+            on_progress=self._report_long_task_progress,
             **(kwargs or {}),
         )
 
     def _handle_stl_import(
         self, task_id: str, path: str, block_name: str | None = None
-    ) -> None:
+    ) -> Future | None:
         """导入 STL：分配（任务化）+ 调度解析作业（执行模块）。
 
         块分配由服务管理器经外部动态内存管理器任务化下发
@@ -313,18 +532,22 @@ class ServiceManager:
         """
         block = block_name or block_name_for(path)
         ext = self._memory_manager.external if self._memory_manager is not None else None
-        if ext is None or not ext.receive_task(task_id, block):
-            self._report_error(
-                task_id, RuntimeError(f"allocate failed: {block}")
-            )
-            return
-        self._stl_import.run(
+        dyn = self._memory_manager.dynamic_memory if self._memory_manager is not None else None
+        if dyn is None or ext is None:
+            raise RuntimeError("动态内存管理器不可用")
+        if dyn.get_block(block) is None:
+            if not ext.receive_task(task_id, block):
+                raise RuntimeError(f"分配内存块失败：{block}")
+            with self._lock:
+                self._tasks[task_id]["allocated_here"] = True
+                self._resource_revision += 1
+        return self._stl_import.run(
             self._requester,
             task_id,
             path,
             block_name=block,
-            on_progress=self._report_progress,
-            on_error=self._report_error,
+            on_progress=self._report_long_task_progress,
+            begin_commit=lambda: self._begin_commit(task_id),
         )
 
     def _handle_simulation_start(
@@ -343,10 +566,6 @@ class ServiceManager:
     def _handle_simulation_stop(self, task_id: str) -> None:
         """停止周期仿真（执行模块）。"""
         self._simulation.stop()
-        with self._lock:
-            task = self._tasks.get(task_id)
-            if task is not None:
-                task["status"] = "done"
 
     def _handle_simulation_step(self, task_id: str) -> None:
         """手动步进一步（执行模块）。"""
@@ -362,20 +581,14 @@ class ServiceManager:
         if ext is not None:
             ok = ext.receive_task(task_id, block_name)
             status = ext.task_status(task_id) if ok else None
+            if status != "allocated":
+                raise RuntimeError(f"allocate failed: {block_name}")
             with self._lock:
                 task = self._tasks.get(task_id)
                 if task is not None:
-                    if status == "allocated":
-                        task["status"] = "done"
-                        task["result"] = {"block": block_name}
-                    else:
-                        task["status"] = "error"
-                        task["error"] = RuntimeError(f"allocate failed: {block_name}")
+                    task["result"] = {"block": block_name}
         else:
-            self._report_error(
-                task_id,
-                RuntimeError("external dynamic memory manager not set"),
-            )
+            raise RuntimeError("external dynamic memory manager not set")
 
     def _handle_read(
         self,
@@ -386,7 +599,7 @@ class ServiceManager:
         callback: Callable[[Any], None] | None = None,
     ) -> None:
         """读取动态内存（内存访问模块 / 内存读取模块）。"""
-        self._read.read_async(
+        return self._read.read_async(
             self._requester, block_name, path, callback=callback, default=default
         )
 
@@ -394,7 +607,7 @@ class ServiceManager:
         self, task_id: str, block_name: str, path: str, value: Any
     ) -> None:
         """写入动态内存（内存访问模块 / 内存写入模块）。"""
-        self._write.write(self._requester, block_name, path, value)
+        return self._write.write_async(self._requester, block_name, path, value)
 
     def _handle_display(
         self,
@@ -402,44 +615,96 @@ class ServiceManager:
         block_name: str,
         path: str,
         default: Any = None,
+        pca_request: int | None = None,
     ) -> None:
         """显示取数（内存访问模块 / 显示模块，非阻塞——结果沿成果通路回传）。"""
-        self._display.display_async(self._requester, block_name, path, default=default)
+        if pca_request is not None and path == "pca":
+            dyn = self._memory_manager.dynamic_memory
+            block = dyn.get_block(block_name)
+            if block is None:
+                return
+
+            def read_pca():
+                version, values = block.snapshot(("pca",))
+                if dyn.get_block(block_name) is block:
+                    self._display.dispatch_result(PcaUpdated(
+                        block=block_name, request=pca_request, pca=values["pca"], version=version,
+                    ))
+
+            return self._thread_processor.submit_control(read_pca)
+        else:
+            return self._display.display_async(self._requester, block_name, path, default=default)
 
     def _handle_resource_monitor(self, task_id: str) -> None:
-        """资源监控快照（资源管理器）：快照沿成果通路回传 GUI 面板。
-
-        业务层 resource_monitor 信号 -> 本处理器：资源管理器生成快照
-        （块元数据核心层直读 + 标签值经监控器读取），经显示模块
-        dispatch_result 沿成果通路（成果调度器 -> 输出交互器）推送。
-        """
-        rows = self._resource.snapshot()
+        """Publish a metadata-only diagnostic snapshot through the result pipeline."""
         with self._lock:
-            task = self._tasks.get(task_id)
-            if task is not None:
-                task["status"] = "done"
-                task["result"] = {"blocks": len(rows)}
-        self._display.dispatch_result(rows)
+            rows = self._resource.diagnostics()
+            for row in rows:
+                row["busy"] = self._block_busy(row["block"])
+                flags = self._model_transform.history_flags(row["block"])
+                same_version = flags["version"] == row["version"]
+                row["can_undo"] = same_version and flags["can_undo"]
+                row["can_redo"] = same_version and flags["can_redo"]
+            snapshot = ResourceSnapshot(self._resource_revision, rows)
+        self._display.dispatch_result(snapshot)
+
+    def _handle_resource_release(
+        self, task_id: str, block_name: str, on_result: Callable[[bool, str, int], None],
+    ) -> None:
+        """Reserve the block until the release result has been handed to the caller."""
+        with self._lock:
+            busy = self._block_busy(block_name)
+            if not busy:
+                self._releasing.add(block_name)
+            revision = self._resource_revision
+        if busy:
+            on_result(False, "资源正在使用，请等当前任务结束后重试。", revision)
+            return
+
+        def release() -> None:
+            try:
+                with self._lock:
+                    try:
+                        dyn = self._memory_manager.dynamic_memory if self._memory_manager else None
+                        released = dyn is not None and dyn.deallocate(block_name)
+                        if released:
+                            self._resource_revision += 1
+                        message = "已释放所选资源。" if released else "所选资源已不存在。"
+                    except Exception as exc:
+                        released, message = False, f"资源释放失败：{exc}"
+                    revision = self._resource_revision
+                on_result(released, message, revision)
+            finally:
+                with self._lock:
+                    self._releasing.discard(block_name)
+
+        try:
+            self._thread_processor.submit_control(release)
+        except Exception:
+            with self._lock:
+                self._releasing.discard(block_name)
+            raise
 
     def _handle_model_transform(
         self,
         task_id: str,
         block_name: str = "stl_models",
         matrix: list[float] | None = None,
-    ) -> None:
+    ) -> Future | None:
         """模型位姿变换（执行模块 / 模型位姿模块）：单任务读-变-写 + 重算 PCA + 重渲染。"""
-        if matrix is None or len(matrix) != 16:
-            self._report_error(
-                task_id, ValueError("model_transform requires a 16-element matrix")
-            )
-            return
-        self._model_transform.run(
+        with self._lock:
+            kind = self._tasks[task_id]["kind"]
+        history_action = kind if kind in POSE_HISTORY_ACTIONS else None
+        if history_action is None and (matrix is None or len(matrix) != 16):
+            raise ValueError("model_transform requires a 16-element matrix")
+        return self._model_transform.run(
             self._requester,
             task_id,
             block_name,
-            [float(v) for v in matrix],
-            on_progress=self._report_progress,
-            on_error=self._report_error,
+            [float(v) for v in matrix] if matrix is not None else None,
+            on_progress=self._report_long_task_progress,
+            begin_commit=lambda: self._begin_commit(task_id),
+            history_action=history_action,
         )
 
     def _handle_config_apply(self, task_id: str, config: dict) -> None:
@@ -451,7 +716,6 @@ class ServiceManager:
             self._applied_config = dict(config)
             task = self._tasks.get(task_id)
             if task is not None:
-                task["status"] = "done"
                 task["result"] = {"config": self._applied_config}
         self._log("config_apply", True)
 
@@ -488,6 +752,10 @@ class ServiceManager:
             if task is not None:
                 task["status"] = "error"
                 task["error"] = error
+        self._notify_error(task_id, error)
+
+    def _notify_error(self, task_id: str, error: BaseException) -> None:
+        with self._lock:
             callbacks = list(self._error_callbacks)
         for cb in callbacks:
             cb(task_id, error)
@@ -502,7 +770,7 @@ class ServiceManager:
             task_id = result["task"]
             with self._lock:
                 task = self._tasks.get(task_id)
-                if task is not None:
+                if task is not None and task["kind"] not in _LONG_TASK_ACTIONS:
                     task["status"] = "done"
                     task["result"] = result
         self._log("external_result", True)
@@ -518,7 +786,7 @@ class ServiceManager:
             return dict(task) if task is not None else None
 
     def task_count(self) -> int:
-        """当前登记任务数量。"""
+        """当前任务表记录数（活动任务 + 最近 256 条终态记录）。"""
         with self._lock:
             return len(self._tasks)
 

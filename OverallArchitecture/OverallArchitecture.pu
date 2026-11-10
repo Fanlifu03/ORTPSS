@@ -14,9 +14,8 @@ skinparam linetype ortho
 ' ===================== 交互层 (Interaction) =====================
 package "交互层 (Interaction)" as pres #FDF3E7 {
     package "输入 (Input)" as pres_in #FCE4D6 {
-        package "按钮 (Button)" as pres_btn #FBD5B5
+        package "GUI 命令 (CommandGateway)" as pres_cmd #FBD5B5
         package "文件 (File)" as pres_file #FDE9D9
-        package "视口交互\nViewportInteraction" as pres_vp #FBE5C8
         component "输入交互器\nInputInteractor" as App_Input
         component "高频节流器\nThrottleCoalescer" as Pres_Throttle
     }
@@ -88,16 +87,16 @@ package "核心层 (Core)" as core #E9F7EF {
 component "日志服务\nLoggingService" as Log_Service
 
 ' ===================== 依赖关系 =====================
-' --- 交互层内部：按钮 / 文件 / 视口交互 -> 输入交互器（信号管理） ---
-pres_btn --> App_Input : 按钮信号
+pres_cmd --> App_Input : 工作台命令（低频直通）
 pres_file --> App_Input : 文件信号
-pres_vp --> App_Input : 视口鼠标事件
+
 
 ' --- 输入交互器 -> 高频节流器（高频事件） ---
-App_Input --> Pres_Throttle : 高频事件
+App_Input --> Pres_Throttle : 文件 / 资源监控（需节流）
 
 ' --- 高频节流器 -> 业务调度器（获取输入信号功能，低频信号） ---
-Pres_Throttle --> Scheduler_In : 低频信号
+App_Input --> Scheduler_In : GUI 命令低频直通
+Pres_Throttle --> Scheduler_In : 节流请求
 
 ' --- 业务调度器内部：获取输入信号 -> 模块交互 ---
 Scheduler_In --> Scheduler_Mod : 信号分发

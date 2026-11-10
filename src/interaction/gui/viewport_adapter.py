@@ -96,7 +96,7 @@ class ViewportAdapter:
                             hactor = plotter.add_mesh(
                                 self._closed_polyline(hole), color=color,
                                 line_width=kwargs.get("line_width", 3), pickable=False,
-                                name=f"ui_entity_{entity_id}_hole_{index}",
+                                name=f"ui_entity_{entity_id}_hole_{index}", render=False,
                             )
                             row.setdefault("_hole_actors", []).append(hactor)
             self.viewport.reset_camera()

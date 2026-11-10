@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import threading
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 _UNSET = object()  # 哨兵：表示节点未设置值
@@ -110,12 +110,100 @@ class DynamicMemoryBlock:
     # ------------------------------------------------------------------
 
     def set(self, path: str | Sequence[str], value: Any) -> None:
-        """写入数据（版本号自增）。"""
+        """写入数据（一次调用对应一个版本）。"""
+        self._commit([(self._normalize_path(path), value)])
+
+    @staticmethod
+    def _normalize_path(path: str | Sequence[str]) -> tuple[str, ...]:
+        if isinstance(path, str):
+            parts = tuple(path.split(".")) if path else ()
+            if any(not part for part in parts):
+                raise ValueError("path components must be non-empty strings")
+            return parts
+        if isinstance(path, Sequence):
+            parts = tuple(path)
+            if any(not isinstance(part, str) or not part for part in parts):
+                raise ValueError("path components must be non-empty strings")
+            return parts
+        raise TypeError(f"invalid path type: {type(path)!r}")
+
+    def set_many(self, values: Mapping[str | Sequence[str], Any]) -> int:
+        """Atomically publish multiple tag values and increment version once."""
+        if not isinstance(values, Mapping):
+            raise TypeError("values must be a mapping")
+        prepared = [(self._normalize_path(path), value) for path, value in values.items()]
+        return self._commit(prepared)
+
+    @staticmethod
+    def _clone_tree(node: _TagNode) -> _TagNode:
+        clone = _TagNode(node.name)
+        clone._value = node._value
+        clone.children = {key: DynamicMemoryBlock._clone_tree(child) for key, child in node.children.items()}
+        return clone
+
+    @staticmethod
+    def _ensure_in(root: _TagNode, parts: tuple[str, ...]) -> _TagNode:
+        node = root
+        for tag in parts:
+            child = node.children.get(tag)
+            if child is None:
+                child = _TagNode(tag)
+                node.children[tag] = child
+            node = child
+        return node
+
+    def _commit(self, prepared: list[tuple[tuple[str, ...], Any]], expected_version: int | None = None) -> int | None:
         with self._lock:
             self._ensure_open()
-            node = self._ensure(path)
-            node.value = value
+            if expected_version is not None and self._version != expected_version:
+                return None
+            if not prepared:
+                return self._version
+            root = self._clone_tree(self._root)
+            nodes = [self._ensure_in(root, parts) for parts, _ in prepared]
+            for node, (_parts, value) in zip(nodes, prepared):
+                node.value = value
+            self._root = root
             self._version += 1
+            return self._version
+
+    def set_if_version(self, version: int, values: Mapping[str | Sequence[str], Any]) -> int | None:
+        """Atomically commit related values if the input version is current."""
+        if not isinstance(values, Mapping):
+            raise TypeError("values must be a mapping")
+        prepared = [(self._normalize_path(path), value) for path, value in values.items()]
+        return self._commit(prepared, expected_version=version)
+
+    def snapshot(self, paths: Sequence[str | Sequence[str]]) -> tuple[int, dict[str, Any]]:
+        """Read a set of paths and the corresponding version under one lock."""
+        normalized = [(path, self._normalize_path(path)) for path in paths]
+        with self._lock:
+            self._ensure_open()
+            values = {}
+            for original, parts in normalized:
+                node = self._resolve(parts)
+                values[self._path_key(original)] = None if node is None or not node.has_value else node.value
+            return self._version, values
+
+    @staticmethod
+    def _path_key(path: str | Sequence[str]) -> str:
+        return path if isinstance(path, str) else ".".join(path)
+
+    def snapshot_metadata(self, paths: Sequence[str | Sequence[str]] = ()) -> dict[str, Any]:
+        """Read version, closed state, top-level tags and requested values atomically."""
+        normalized = [(path, self._normalize_path(path)) for path in paths]
+        with self._lock:
+            values = {}
+            if not self._closed:
+                for original, parts in normalized:
+                    node = self._resolve(parts)
+                    values[self._path_key(original)] = None if node is None or not node.has_value else node.value
+            return {
+                "version": self._version,
+                "closed": self._closed,
+                "tags": list(self._root.children) if not self._closed else [],
+                "values": values,
+            }
 
     def get(self, path: str | Sequence[str], default: Any = None) -> Any:
         """读取数据。"""
@@ -170,6 +258,7 @@ class DynamicMemoryBlock:
     def close(self) -> None:
         """关闭内存块（不可再读写）。"""
         with self._lock:
+            self._root = _TagNode("")
             self._closed = True
 
     # ------------------------------------------------------------------

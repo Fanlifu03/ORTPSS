@@ -68,7 +68,8 @@ class MemoryReadModule:
                 callback(value)
             return value
 
-        return tp.submit(_task)
+        submit_control = getattr(tp, "submit_control", None)
+        return submit_control(_task) if submit_control is not None else tp.submit(_task)
 
     def read(
         self,

@@ -1,15 +1,10 @@
 """输入交互器 (InputInteractor)。
 
-汇总各类输入信号，统一处理：
-- 接收按钮 / 文件 / 视口交互事件
-- 低频事件（按钮）直接下发业务层
-- 高频事件（文件 / 视口交互）送入高频节流器，节流合并为低频信号
+处理输入信号：GUI 命令低频直通业务层；文件与资源监控等按入口选择节流。
 
 对应架构关系：
-- 按钮 -> 输入交互器 : 按钮信号
-- 文件 -> 输入交互器 : 文件信号
-- 视口交互 -> 输入交互器 : 视口鼠标事件
-- 输入交互器 -> 高频节流器 : 高频事件（待节流）
+- GUI 命令 -> 输入交互器 : CommandGateway 低频命令
+- 文件 / 资源监控 -> 输入交互器 : 按入口选择节流
 - 高频节流器 -> 获取输入信号 : 低频信号
 """
 
@@ -19,6 +14,7 @@ import threading
 import time
 from collections.abc import Callable
 from typing import Any
+from uuid import uuid4
 
 from .throttle_coalescer import ThrottleCoalescer
 
@@ -56,37 +52,26 @@ class InputInteractor:
         return self._throttle
 
     # ------------------------------------------------------------------
-    # 事件入口（按钮 / 文件 / 视口交互 -> 输入交互器）
+    # 事件入口（GUI 命令 / 文件 / 资源监控）
     # ------------------------------------------------------------------
-
-    def handle_button(self, button_id: str, kind: str = "button", **payload: Any) -> bool:
-        """按钮点击事件（低频，直通业务层）。
-
-        按钮标识编码在 task_id 中（btn_<button_id>），
-        不注入 UI 元数据，避免污染下游业务信号参数。
-        """
-        signal = {
-            "task_id": f"btn_{button_id}",
-            "kind": kind,
-            **payload,
-        }
-        return self.emit_low_frequency(signal)
 
     def handle_file_open(
         self, path: str, file_type: str = "project", **payload: Any
     ) -> bool:
-        """文件打开 / 导入事件（经高频节流器合并后进入业务层）。
+        """文件打开 / 导入事件（STL 直通，其他类型沿用节流）。
 
         file_type 区分文件类型（stl / urdf / csv / project 等），
         业务层按类型分发处理。
         """
         signal = {
-            "task_id": f"open_{path}",
+            "task_id": f"open_{uuid4().hex}",
             "kind": "file_open",
             "path": path,
             "file_type": file_type,
             **payload,
         }
+        if file_type == "stl":
+            return self.emit_low_frequency(signal)
         return self.emit_high_frequency(signal)
 
     def handle_file_save(self, path: str, **payload: Any) -> bool:
@@ -100,21 +85,6 @@ class InputInteractor:
         return self.emit_high_frequency(signal)
 
 
-    def handle_viewport(self, x: float, y: float, **payload: Any) -> bool:
-        """视口交互事件（高频，经节流器合并）。"""
-        signal = {
-            "task_id": "viewport",
-            "kind": "viewport",
-            "x": x,
-            "y": y,
-            **payload,
-        }
-        return self.emit_high_frequency(signal)
-
-    def handle_mouse_move(self, x: float, y: float, **payload: Any) -> bool:
-        """视口鼠标移动（高频事件别名）。"""
-        return self.handle_viewport(x, y, **payload)
-
     def handle_model_transform(
         self, block_name: str, matrix: list[float], **payload: Any
     ) -> bool:
@@ -124,7 +94,7 @@ class InputInteractor:
         （apply_transform + 重算 PCA + 重渲染）。
         """
         signal = {
-            "task_id": f"mtransform_{time.monotonic_ns()}",
+            "task_id": f"mtransform_{uuid4().hex}",
             "kind": "model_transform",
             "block_name": block_name,
             "matrix": [float(v) for v in matrix],

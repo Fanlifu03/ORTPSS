@@ -22,6 +22,7 @@ UI 不在本包：资源监控面板位于交互层 `interaction/gui/`，面板�
 from __future__ import annotations
 
 import threading
+import warnings
 from typing import Any, Callable
 
 from .monitor import Monitor
@@ -114,12 +115,8 @@ class ResourceManager:
     # ------------------------------------------------------------------
 
     def snapshot(self) -> list[dict]:
-        """生成动态内存快照：每块一行（block / version / closed / items）。
-
-        块元数据（名称 / 版本 / 状态 / 标签树）直读核心层动态内存管理器
-        （RLock 保护）；标签值经监控器 -> 内存读取模块 -> 线程处理器读取
-        （静默模式，timeout=1.0）。块在枚举间被释放 / 读取失败均优雅跳过。
-        """
+        """Deprecated compatibility snapshot; diagnostics() is the supported schema."""
+        warnings.warn("ResourceManager.snapshot() is deprecated; use diagnostics()", DeprecationWarning, stacklevel=2)
         rows: list[dict] = []
         with self._lock:
             dyn_mgr = self._dyn_mgr
@@ -129,31 +126,44 @@ class ResourceManager:
             block = dyn_mgr.get_block(name)
             if block is None:
                 continue
-            closed = block.closed
-            version = block.version
             paths: list[str] = []
-            if not closed:
-                try:
-                    paths = _iter_block_paths(block)
-                except Exception:  # noqa: BLE001 — 块可能在枚举间被释放
-                    paths = []
-            items: list[tuple[str, Any]] = []
-            for path in paths:
-                try:
-                    value = self._monitor.monitor(
-                        self._requester,
-                        name,
-                        path,
-                        default=None,
-                        timeout=1.0,
-                        log_event=False,
-                    )
-                except Exception as exc:  # noqa: BLE001 — 线程池停止 / 许可缺失
-                    value = f"<读取失败: {exc}>"
-                items.append((path, value))
+            try:
+                paths = _iter_block_paths(block)
+                snapshot = block.snapshot_metadata(paths)
+            except RuntimeError:
+                continue
+            items = [(path, snapshot["values"].get(path)) for path in paths]
             rows.append(
-                {"block": name, "version": version, "closed": closed, "items": items}
+                {"block": name, "version": snapshot["version"], "closed": snapshot["closed"], "items": items}
             )
+        return rows
+
+    def diagnostics(self) -> list[dict]:
+        """Return a small snapshot without copying meshes or waiting on worker reads."""
+        with self._lock:
+            manager = self._dyn_mgr
+        if manager is None or not manager.has_permit(self._requester):
+            return []
+        rows = []
+        for name in manager.block_names():
+            block = manager.get_block(name)
+            if block is None:
+                continue
+            try:
+                snapshot = block.snapshot_metadata(("source", "pca", "mesh"))
+                closed = snapshot["closed"]
+                tags = snapshot["tags"]
+                values = snapshot["values"]
+                source = None if closed else values.get("source")
+                has_model = "mesh" in tags
+                rows.append({
+                    "block": name, "version": snapshot["version"], "closed": closed,
+                    "source": source if isinstance(source, str) else name,
+                    "pca": values.get("pca") if has_model else None,
+                    "has_model": has_model, "tags": tags,
+                })
+            except RuntimeError:  # released between enumeration and read
+                continue
         return rows
 
     def __repr__(self) -> str:

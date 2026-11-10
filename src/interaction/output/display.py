@@ -57,17 +57,6 @@ class Display:
     # pyvistaqt 视口绑定（可选，GUI 环境使用）
     # ------------------------------------------------------------------
 
-    def bind_plotter(self, plotter: Any) -> None:
-        """绑定 pyvistaqt Plotter：将内容绘制到视口。"""
-        def _render(content: Any) -> None:
-            try:
-                plotter.add_mesh(content, name="result", reset_camera=False)
-                plotter.render()
-            except Exception:  # noqa: BLE001
-                pass  # 非网格数据 / 无 GUI 时静默跳过
-
-        self.set_sink(_render)
-
     def __repr__(self) -> str:
         with self._lock:
             return f"Display(sink={'set' if self._sink else 'none'}, shown={self._shown_count})"

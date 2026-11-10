@@ -1,8 +1,4 @@
-"""变更记录器 (ChangeRecorder)。
-
-将每次写入动态内存块的修改情况记录到历史管理器，
-支撑回滚 / 撤销。
-"""
+"""Deprecated, unassembled compatibility helper; it records no block writes."""
 
 from __future__ import annotations
 
@@ -11,7 +7,7 @@ from typing import Any
 
 
 class ChangeRecorder:
-    """变更记录器：记录修改情况（依赖注入 HistoryManager 实例）。"""
+    """Legacy callback adapter. DynamicMemoryManager does not install this class."""
 
     def __init__(self, history: Any | None = None) -> None:
         self._lock = threading.RLock()

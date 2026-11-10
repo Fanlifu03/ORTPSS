@@ -4,6 +4,8 @@ from typing import Any
 
 from PySide6.QtGui import QAction, QKeySequence
 
+from core.contracts.ui_messages import POSE_HISTORY_ACTIONS, POSE_REDO_ACTION, POSE_UNDO_ACTION
+
 
 @dataclass(frozen=True)
 class ActionSpec:
@@ -20,7 +22,9 @@ _ROWS = [
     ("工程", "project.save_as", "项目另存为…", "business"),
     ("工程", "project.close", "关闭项目", "local"),
     ("工程", "app.exit", "退出", "local"),
-    ("导入", "import.workpiece", "导入 STL…", "legacy"),
+    ("编辑", POSE_UNDO_ACTION, "撤销选中模型位姿", "business"),
+    ("编辑", POSE_REDO_ACTION, "重做选中模型位姿", "business"),
+    ("导入", "import.workpiece", "导入 STL…", "business"),
     ("导入", "import.thickness", "导入厚度数据…", "business"),
     ("导入", "import.defects", "导入缺陷数据…", "business"),
     ("导入", "import.respray_image", "导入补喷图像…", "business"),
@@ -57,9 +61,10 @@ _ROWS = [
     ("视图", "view.tasks", "任务", "local"),
     ("视图", "view.logs", "日志", "local"),
     ("视图", "view.reset_layout", "恢复默认布局", "local"),
-    ("视图", "view.resource_monitor", "资源监控", "legacy"),
-    ("三维球", "view.pca_ball", "显示三维球", "legacy"),
-    ("三维球", "view.edit_pca", "编辑 PCA", "legacy"),
+    ("视图", "view.resource_monitor", "资源监控", "local"),
+    ("视图", "resource.release", "删除模型 / 释放资源…", "business"),
+    ("三维球", "view.pca_ball", "显示三维球", "local"),
+    ("三维球", "view.edit_pca", "编辑 PCA", "local"),
     ("库管理", "library.quality", "质量标准库…", "business"),
     ("库管理", "library.process", "工艺知识库…", "business"),
     ("导出", "export.settings", "导出设置…", "business"),
@@ -83,7 +88,7 @@ OLD_NAMES = {
     "view.edit_pca": "act_edit_pca",
 }
 MENU_OBJECT_NAMES = {
-    "工程": "menuProject", "导入": "menuImport", "判定": "menuRegion",
+    "工程": "menuProject", "编辑": "menuEdit", "导入": "menuImport", "判定": "menuRegion",
     "规划": "menuPlanning", "路径": "menuPath", "视图": "menuView",
     "库管理": "menuLibrary", "导出": "menuExport", "任务": "menuTask",
     "帮助": "menuHelp", "三维球": "menuPcaBall", "预览": "menuPreview",
@@ -96,6 +101,7 @@ _SHORTCUTS = {
     "app.exit": "Ctrl+Q",
     "view.fit": "Ctrl+0",
     "view.reset_camera": "Ctrl+Shift+0",
+    POSE_UNDO_ACTION: "Ctrl+Z",
 }
 
 
@@ -114,7 +120,14 @@ class ActionRegistry:
             action.setData(spec.action_id)
             if shortcut := _SHORTCUTS.get(spec.action_id):
                 action.setShortcut(QKeySequence(shortcut))
+            if spec.action_id == POSE_REDO_ACTION:
+                action.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
             action.setStatusTip("打开对应界面；业务执行能力尚未接入" if spec.route == "business" else spec.text)
+            if spec.action_id in POSE_HISTORY_ACTIONS:
+                action.setStatusTip(f"{spec.text}（本次会话，每个模型最多 32 步）")
+            if spec.action_id in {"edit.undo", "edit.redo", "edit.discard_draft"}:
+                action.setEnabled(False)
+                action.setStatusTip("草稿编辑尚未实现")
             self.actions[spec.action_id] = action
 
     def add_to_menus(self, menus: dict[str, Any]):

@@ -3,12 +3,11 @@
 GUI 层专门负责「导入文件」的窗口组件，基于 QFileDialog 封装：
 - 支持多种文件类型（STL / URDF / CSV / 工程 / 图片等），不仅限于 STL
 - 通过文件类型键选择过滤器，也可传入自定义过滤器
-- 支持单选（get_open_path）与多选（get_open_paths）
+- 支持多选，供导入工作流逐项提交
 
 使用示例：
     dialog = FileImportDialog(self)
-    path = dialog.get_open_path(kind="stl")     # 单选：导入 STL
-    paths = dialog.get_open_paths(kind="urdf")  # 多选：导入多个 URDF
+    paths = dialog.get_open_paths(kind="stl")
 """
 
 from __future__ import annotations
@@ -34,26 +33,6 @@ class FileImportDialog:
         self._parent = parent
 
     # ------------------------------------------------------------------
-    # 单选
-    # ------------------------------------------------------------------
-
-    def get_open_path(
-        self,
-        kind: str = "all",
-        title: str | None = None,
-        directory: str = "",
-        file_filter: str | None = None,
-    ) -> str | None:
-        """弹出导入文件窗口（单选），返回所选路径；取消返回 None。"""
-        filt = file_filter or FILE_FILTERS.get(kind, FILE_FILTERS["all"])
-        path, _ = QFileDialog.getOpenFileName(
-            self._parent,
-            title or f"导入文件（{kind}）",
-            directory,
-            filt,
-        )
-        return path if path else None
-
     # ------------------------------------------------------------------
     # 多选
     # ------------------------------------------------------------------

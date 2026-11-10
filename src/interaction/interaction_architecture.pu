@@ -16,9 +16,8 @@ package "交互层 (Interaction)" as pres #FDF3E7 {
 
     ' --- 输入 ---
     package "输入 (Input)" as pres_in #FCE4D6 {
-        component "按钮\nButton" as pres_btn
+        component "GUI 命令\nCommandGateway" as pres_cmd
         component "文件\nFile" as pres_file
-        component "视口交互\nViewportInteraction" as pres_vp
         component "输入交互器\nInputInteractor" as App_Input
         component "高频节流器\nThrottleCoalescer" as Pres_Throttle
     }
@@ -50,19 +49,19 @@ package "业务层 (Business) — 下游" as biz_out #E8F0FE {
 
 ' ===================== 交互层内部关系 =====================
 ' --- 输入源 -> 输入交互器 ---
-pres_btn --> App_Input : 按钮信号
+pres_cmd --> App_Input : 工作台命令（低频直通）
 pres_file --> App_Input : 文件信号
-pres_vp --> App_Input : 视口鼠标事件
+
 
 ' --- 输入交互器 -> 高频节流器（高频事件） ---
-App_Input --> Pres_Throttle : 高频事件
+App_Input --> Pres_Throttle : 文件 / 资源监控（需节流）
 
 ' --- 输出交互器 -> 显示 / 文件 ---
 App_Output --> pres_disp : 显示信号
 App_Output --> pres_outfile : 文件信号
 
 ' --- GUI：菜单导入 / 跨线程渲染 / 资源监控 ---
-GUI_Window --> pres_file : 菜单动作（经 FileImportDialog 选路径）
+GUI_Window --> pres_cmd : STL import command after path selection
 pres_disp --> GUI_Window : Qt 信号（跨线程回 GUI 线程）
 GUI_Window --> GUI_Viewport : add_mesh + render
 GUI_Panel --> App_Input : resource_monitor 请求（周期，经节流）
@@ -70,7 +69,8 @@ pres_disp ..> GUI_Panel : 快照回传（主窗口转发 update_snapshot）
 
 ' ===================== 边界契约（上游 / 下游） =====================
 ' --- 交互层 -> 业务层 ---
-Pres_Throttle --> Scheduler_In : 低频信号
+App_Input --> Scheduler_In : GUI 命令低频直通
+Pres_Throttle --> Scheduler_In : 节流请求
 App_Result --> App_Output : 输出内容
 
 ' --- 交互层 -> 日志服务（日志事件，横切关注点） ---

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -73,15 +74,17 @@ def test_preview_uses_sample_source_and_resets_scene():
 
 
 def test_capability_snapshot_reflects_assembly_mode():
-    for mode, expected in [("normal", True), ("preview", False)]:
+    for mode, expected_reason in [("normal", "local_only"), ("preview", "preview_disabled")]:
         replies = []
         biz = BusinessScheduler()
         biz.set_output_interactor(OutputInteractor(Display(replies.append)))
         register_ui_handlers(biz, ["export.execute"], ["import.workpiece"], mode=mode)
         gateway = CommandGateway(InputInteractor(sink=biz.receive_input))
         assert gateway.send(gateway.create(CAPABILITIES_ACTION, mode=mode))
-        available = {row["action_id"]: row["available"] for row in replies[0].payload["capabilities"]}
-        assert available == {"export.execute": False, "import.workpiece": expected}
+        rows = {row["action_id"]: row for row in replies[0].payload["capabilities"]}
+        assert rows["export.execute"]["available"] is False
+        assert rows["import.workpiece"]["available"] is False
+        assert rows["import.workpiece"]["reason_code"] == expected_reason
 
 
 @pytest.mark.parametrize("payload", [{"invalid": float("nan")}, {"invalid": object()}])
@@ -155,4 +158,48 @@ def test_stale_preview_reply_cannot_restore_previous_scene(monkeypatch):
         ctx.display.set_sink(None)
         ctx.log_svc.close()
         window.close()
+        app.processEvents()
+
+
+def test_renderer_is_logged_once_after_the_first_visible_frame(monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtWidgets import QApplication, QWidget
+
+    from interaction.gui.viewport_widget import ViewportWidget
+
+    class Interactor(QWidget):
+        def __init__(self, parent, *, auto_update):
+            super().__init__(parent)
+            self.render_window = Mock()
+            self.render = Mock()
+
+    monkeypatch.setitem(sys.modules, "pyvistaqt", SimpleNamespace(QtInteractor=Interactor))
+    monkeypatch.setattr(ViewportWidget, "_ensure_origin_marker", Mock())
+    app = QApplication.instance() or QApplication([])
+    logger = Mock()
+    view = ViewportWidget(log_service=logger)
+    try:
+        render_window = view.plotter.render_window
+        render_window.AddObserver.return_value = 42
+        render_window.GetClassName.return_value = "vtkOpenGLRenderWindow"
+        render_window.ReportCapabilities.return_value = "OpenGL renderer string: Test GPU"
+        app.processEvents()
+        render_window.AddObserver.assert_not_called()
+        view.show()
+        app.processEvents()
+        view.plotter.render.assert_called_once()
+        logger.info.assert_not_called()
+        event, callback = render_window.AddObserver.call_args.args
+        assert event == "EndEvent"
+        callback(render_window, "EndEvent")
+        render_window.RemoveObserver.assert_called_once_with(42)
+        logger.info.assert_called_once_with(
+            "render_backend", window="vtkOpenGLRenderWindow", renderer="Test GPU",
+        )
+        view.render()
+        app.processEvents()
+        render_window.AddObserver.assert_called_once()
+        logger.info.assert_called_once()
+    finally:
+        view.close()
         app.processEvents()

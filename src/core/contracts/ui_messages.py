@@ -7,6 +7,11 @@ from typing import Any
 
 CAPABILITIES_ACTION = "workbench.capabilities"
 PREVIEW_SCENE_ACTION = "preview.scene"
+RESOURCE_RELEASE_ACTION = "resource.release"
+TASK_CANCEL_ACTION = "task.cancel"
+POSE_UNDO_ACTION = "model.pose.undo"
+POSE_REDO_ACTION = "model.pose.redo"
+POSE_HISTORY_ACTIONS = (POSE_UNDO_ACTION, POSE_REDO_ACTION)
 
 
 @dataclass
@@ -91,6 +96,15 @@ class Capability:
         if not isinstance(self.action_id, str) or not self.action_id or type(self.available) is not bool:
             raise ValueError("capability requires an action ID and availability")
         _validate_plain((self.reason_code, self.message))
+
+
+@dataclass
+class ResourceSnapshot:
+    revision: int
+    rows: list[dict[str, Any]]
+
+    def __post_init__(self) -> None:
+        _validate_plain(self.rows)
 
 
 def _validate_identity(request_id: str, identity: str, project_id: str | None, generation: int) -> None:

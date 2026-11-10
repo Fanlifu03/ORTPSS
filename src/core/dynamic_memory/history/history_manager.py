@@ -76,6 +76,8 @@ class HistoryManager:
         if self._max_history is not None:
             while len(self._records) > self._max_history:
                 self._records.pop(0)
+            while len(self._undo_stack) > self._max_history:
+                self._undo_stack.pop(0)
 
     # ------------------------------------------------------------------
     # 历史读取
@@ -122,6 +124,14 @@ class HistoryManager:
         """是否可重做。"""
         with self._lock:
             return bool(self._redo_stack)
+
+    def peek_undo(self) -> ChangeRecord | None:
+        with self._lock:
+            return self._undo_stack[-1] if self._undo_stack else None
+
+    def peek_redo(self) -> ChangeRecord | None:
+        with self._lock:
+            return self._redo_stack[-1] if self._redo_stack else None
 
     def undo(self) -> ChangeRecord | None:
         """撤销：弹出最近修改记录（调用方据此恢复旧值）。"""

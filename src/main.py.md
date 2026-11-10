@@ -32,7 +32,6 @@ flowchart TB
         II[InputInteractor]
         TH[ThrottleCoalescer]
         FH[FileHandler]
-        VP[ViewportInteraction]
         OUT[OutputInteractor]
         DISP[Display]
         FW[FileWriter]
@@ -87,7 +86,6 @@ from core.static_memory.manager.static_memory_manager import StaticMemoryManager
 from interaction.input.file_handler import FileHandler
 from interaction.input.input_interactor import InputInteractor
 from interaction.input.throttle_coalescer import ThrottleCoalescer
-from interaction.input.viewport_interaction import ViewportInteraction
 from interaction.output.display import Display
 from interaction.output.file_writer import FileWriter
 from interaction.output.output_interactor import OutputInteractor
@@ -102,7 +100,7 @@ from service.service_manager import ServiceManager
 | 核心区 | `MemoryManager` / `StaticMemoryManager` / `DynamicMemoryManager` / `ExternalDynamicMemoryManager` | 静态 / 动态 / 外部动态内存管理 |
 | 服务层 | `ServiceManager` | 调度授权 + 线程处理器 |
 | 业务层 | `BusinessScheduler` | 信号分发 + 成果输出 |
-| 交互层 | `InputInteractor` / `ThrottleCoalescer` / `FileHandler` / `ViewportInteraction` / `OutputInteractor` / `Display` / `FileWriter` | 输入 / 输出链路 |
+| 交互层 | `InputInteractor` / `ThrottleCoalescer` / `FileHandler` / `OutputInteractor` / `Display` / `FileWriter` | 输入 / 输出链路 |
 | 层外 | `LoggingService`, `INFO` | 全局日志服务与日志级别 |
 
 ## 5. `build_app_context()`：装配应用上下文
@@ -158,21 +156,19 @@ biz = BusinessScheduler(
 throttle = ThrottleCoalescer(interval=0.05, sink=biz.acquisition.receive, log_service=log_svc)
 interactor = InputInteractor(throttle_coalescer=throttle, sink=biz.acquisition.receive, log_service=log_svc)
 file_handler = FileHandler(input_interactor=interactor, log_service=log_svc)
-viewport = ViewportInteraction(input_interactor=interactor, log_service=log_svc)
 file_writer = FileWriter(log_service=log_svc)
 display = Display(log_service=log_svc)
 output = OutputInteractor(display=display, file_writer=file_writer, log_service=log_svc)
 biz.set_output_interactor(output)
 ```
 
-- 输入链路：`FileHandler` / `ViewportInteraction` → `InputInteractor` → `ThrottleCoalescer`（高频节流）→ 业务层 `biz.acquisition.receive`
+- 输入链路：GUI 命令经 CommandGateway → InputInteractor 低频直通；文件 / 资源监控请求按入口选择节流
 - 输出链路：业务层 → `OutputInteractor` → `Display` / `FileWriter`
 - 最后把输出交互器回挂到业务层（`set_output_interactor`），打通闭环
 
 ### 5.6 注册业务模块处理器（演示）
 
 ```python
-biz.register_handler("viewport", lambda sig: log_svc.info("viewport_event", ...))
 biz.register_handler("file_open", lambda sig: _on_file_open(sig, biz, log_svc))
 biz.register_handler("file_save", lambda sig: log_svc.info("project_save", path=sig.get("path")))
 ```
@@ -185,7 +181,7 @@ biz.register_handler("file_save", lambda sig: log_svc.info("project_save", path=
 return SimpleNamespace(
     log_svc=log_svc, mm=mm, svc=svc, biz=biz,
     interactor=interactor, throttle=throttle, file_handler=file_handler,
-    viewport=viewport, output=output, display=display, file_writer=file_writer,
+    output=output, display=display, file_writer=file_writer,
 )
 ```
 
@@ -200,8 +196,7 @@ def main() -> int:
 
         app = QApplication(sys.argv)
         app.setApplicationName("ORTPSS")
-        if not _blas_ready():   # BLAS 子进程自检（不可用则 RuntimeError -> 诊断路径）
-            raise RuntimeError("numpy 线性代数库（BLAS/LAPACK）不可用。…")
+        _check_blas()  # 普通模式自检，失败时保留子进程诊断信息
         ctx = build_app_context()
         window = MainWindow(log_service=..., business=..., ...)
         # 资源监控面板由窗口内部构造（交互层组件），视图菜单勾选显示
@@ -225,7 +220,7 @@ sequenceDiagram
     participant SVC as ServiceManager
 
     Main->>Qt: 创建 QApplication
-    Main->>Main: _blas_ready() BLAS 自检（子进程试探）
+    Main->>Main: _check_blas() BLAS 自检（子进程试探）
     Main->>Ctx: 装配四层 + 日志
     Ctx-->>Main: ctx
     Main->>W: 构造主窗口（注入各组件；面板由窗口内部构造，视图菜单勾选显示）

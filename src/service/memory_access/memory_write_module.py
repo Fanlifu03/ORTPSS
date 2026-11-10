@@ -68,13 +68,13 @@ class MemoryWriteModule:
             block = dyn_mgr.get_block(block_name) if dyn_mgr is not None else None
             if block is None:
                 raise KeyError(f"dynamic memory block not found: {block_name!r}")
-            block.set(path, value)
-            version = block.version
+            version = block.set_many({path: value})
             if callback is not None:
                 callback(version)
             return version
 
-        return tp.submit(_task)
+        submit_control = getattr(tp, "submit_control", None)
+        return submit_control(_task) if submit_control is not None else tp.submit(_task)
 
     def write(
         self,

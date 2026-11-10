@@ -110,13 +110,16 @@ class ViewportWidget(QWidget):
 
     def __init__(
         self,
-        viewport_interaction: Any | None = None,
         parent: Any | None = None,
+        *,
+        log_service: Any | None = None,
     ) -> None:
         super().__init__(parent)
-        self._vi = viewport_interaction
+        self._log_service = log_service
         self._interactor: Any | None = None
         self._closing = False
+        self._startup_render_started = False
+        self._startup_render_observer: int | None = None
         self._lock = threading.RLock()
         self._models: dict[str, dict] = {}      # 模型注册表：source -> {actor, block, mesh}
         self._result_actor: Any | None = None   # 最近一次添加的模型 actor（尺度兜底）
@@ -140,10 +143,14 @@ class ViewportWidget(QWidget):
         self._gizmo_style_base: Any = None       # 其 pyvista 基类（手动驱动相机用）
         self._last_pca_drawn: dict | None = None  # 最近一次绘制的 pca（内容未变不重建，防闪烁）
         self._origin_actors: list = []           # 原点标志 actors（XYZ 轴线 + 原点球）
+        self._origin_scale = 0.0
         self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str, str | None], None] | None = None  # 拾取回调（source, block）
 
         layout = QVBoxLayout(self)
+        self._frame_timer = QTimer(self)
+        self._frame_timer.setSingleShot(True)
+        self._frame_timer.timeout.connect(self._render_frame)
         layout.setContentsMargins(0, 0, 0, 0)
         self._placeholder = QLabel("3D 视口（pyvistaqt 实时渲染）")
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -154,23 +161,16 @@ class ViewportWidget(QWidget):
         try:
             from pyvistaqt import QtInteractor
 
-            self._interactor = QtInteractor(self)
+            self._interactor = QtInteractor(self, auto_update=False)
             layout.removeWidget(self._placeholder)
             self._placeholder.deleteLater()
             self._placeholder = None
             layout.addWidget(self._interactor)
 
-            # 基础场景（原点 + XYZ 坐标轴）：延迟到渲染上下文就绪后添加
-            QTimer.singleShot(300, self._safe_setup_base_scene)
-
-            # 挂接视口交互（鼠标 / 键盘事件 -> 交互层，高频节流合并）
-            if self._vi is not None:
-                try:
-                    self._vi.bind_plotter(self._interactor)
-                except Exception:  # noqa: BLE001
-                    pass
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             self._interactor = None
+            if self._log_service is not None:
+                self._log_service.warning("render_backend_unavailable", error=str(exc))
             if self._placeholder is not None:
                 self._placeholder.setText("pyvistaqt 不可用，3D 视口已禁用")
 
@@ -193,17 +193,36 @@ class ViewportWidget(QWidget):
     # 基础场景
     # ------------------------------------------------------------------
 
-    def _safe_setup_base_scene(self) -> None:
-        """窗口显示且渲染上下文就绪后安全添加基础场景（常显原点标志）。"""
-        if self._interactor is None or self._closing:
+    def showEvent(self, event: Any) -> None:
+        super().showEvent(event)
+        if not self._startup_render_started:
+            # Queue behind Qt's show/context creation; no periodic hidden retries.
+            self.render()
+
+    def _remove_startup_render_observer(self) -> None:
+        observer, self._startup_render_observer = self._startup_render_observer, None
+        plotter = self._interactor
+        if observer is not None and plotter is not None:
+            try:
+                plotter.render_window.RemoveObserver(observer)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _on_startup_render_end(self, window: Any, _event: str) -> None:
+        self._remove_startup_render_observer()
+        if self._closing or self._log_service is None:
             return
-        if not self.isVisible():
-            # 窗口尚未显示：稍后重试
-            if not self._closing:
-                QTimer.singleShot(300, self._safe_setup_base_scene)
-            return
-        self._ensure_origin_marker()
-        self._interactor.render()
+        try:
+            fields = {"window": window.GetClassName()}
+            for line in (window.ReportCapabilities() or "").splitlines():
+                label, _, value = line.partition(":")
+                if label.strip() == "OpenGL renderer string":
+                    fields["renderer"] = value.strip()
+                elif label.strip() == "OpenGL version string":
+                    fields["opengl"] = value.strip()
+            self._log_service.info("render_backend", **fields)
+        except Exception as exc:  # noqa: BLE001
+            self._log_service.warning("render_backend_unavailable", error=str(exc))
 
     def _ensure_origin_marker(self) -> None:
         """保持原点常显：按当前模型尺度重绘 XYZ 轴线与原点球。
@@ -224,13 +243,6 @@ class ViewportWidget(QWidget):
             import numpy as np
             import pyvista as pv
 
-            for old in self._origin_actors:
-                try:
-                    plotter.remove_actor(old)
-                except Exception:  # noqa: BLE001 — 已移除
-                    pass
-            self._origin_actors = []
-
             # 尺度取全部在册模型包围盒对角线的最大值（多模型共存时不被单个模型缩小）
             diag = 1.0
             for actor in actors:
@@ -248,6 +260,12 @@ class ViewportWidget(QWidget):
                     )
                 except Exception:  # noqa: BLE001 — actor 状态异常
                     continue
+            if self._origin_actors and math.isclose(diag, self._origin_scale, rel_tol=1e-6):
+                return
+            for old in self._origin_actors:
+                plotter.remove_actor(old, render=False)
+            self._origin_actors = []
+            self._origin_scale = diag
             L = 0.3 * diag if diag > 1e-9 else 1.0
 
             origin = np.zeros(3)
@@ -262,12 +280,16 @@ class ViewportWidget(QWidget):
                 self._origin_actors.append(
                     plotter.add_mesh(
                         axis_mesh, color=color, line_width=3,
+                        render=False, reset_camera=False, pickable=False,
                         name=f"origin_axis_{int(direction[0] * 4 + direction[1] * 2 + direction[2])}",
                     )
                 )
             dot = pv.Sphere(radius=0.02 * diag, center=origin)
             self._origin_actors.append(
-                plotter.add_mesh(dot, color=(1.0, 1.0, 1.0), name="origin_dot")
+                plotter.add_mesh(
+                    dot, color=(1.0, 1.0, 1.0), name="origin_dot",
+                    render=False, reset_camera=False, pickable=False,
+                )
             )
         except Exception:  # noqa: BLE001 — 无 GL / 空场景等
             pass
@@ -293,14 +315,17 @@ class ViewportWidget(QWidget):
             plotter = self._interactor
         if plotter is None:
             return None
+        kwargs.setdefault("render", False)
         actor = plotter.add_mesh(mesh, **kwargs)
         with self._lock:
             self._result_actor = actor
-            self._current_source = source
-            if source is not None:
-                self._models[source] = {"actor": actor, "block": block, "mesh": mesh}
+            identity = block or source
+            self._current_source = identity
+            if identity is not None:
+                self._models[identity] = {"actor": actor, "block": block, "mesh": mesh, "source": source}
         self._ensure_origin_marker()  # 场景变化后保持原点常显（按尺度重绘）
         self._enable_mesh_picking()
+        self.render()
         return actor
 
     def _enable_mesh_picking(self) -> None:
@@ -331,7 +356,7 @@ class ViewportWidget(QWidget):
             source = block = None
             for name, meta in self._models.items():
                 if meta.get("actor") == picked_actor:
-                    source, block = name, meta.get("block")
+                    source, block = meta.get("source", name), meta.get("block")
                     break
         if source is not None and callback is not None:
             callback(source, block)
@@ -346,29 +371,66 @@ class ViewportWidget(QWidget):
     def remove_model(self, source: str) -> None:
         """Remove a registered model actor and its stale selection state."""
         with self._lock:
-            meta = self._models.pop(source, None)
+            identity = self._resolve_model_identity(source)
+            meta = self._models.pop(identity, None) if identity is not None else None
             actor = meta.get("actor") if meta else None
             plotter = self._interactor
-            if self._selected_source == source:
+            if self._selected_source == identity:
                 self._selected_source = None
                 self._selected_block = None
             if self._result_actor is actor:
                 self._result_actor = None
-            if self._current_source == source:
+            if self._current_source == identity:
                 self._current_source = next(iter(self._models), None)
         if actor is not None and plotter is not None:
             try:
-                plotter.remove_actor(actor)
+                plotter.remove_actor(actor, render=False)
+                self.render()
             except Exception:  # noqa: BLE001
                 pass
         if self._selected_source is None:
             self._show_bbox(plotter, None)
 
+    def remove_model_block(self, block: str) -> None:
+        """Remove the actor bound to a released live memory block."""
+        with self._lock:
+            source = next(
+                (key for key, model in self._models.items() if model["block"] == block), None,
+            )
+        if source is not None:
+            self.remove_model(source)
+            self._ensure_origin_marker()
+
+    def restore_committed_transform(self, block: str) -> bool:
+        """Discard a drag preview when its service-side transform did not commit."""
+        with self._lock:
+            meta = self._models.get(block)
+            actor = meta.get("actor") if meta else None
+            gizmos = tuple(self._pca_ball_actors) if self._selected_block == block else ()
+            plotter = self._interactor
+        if actor is None:
+            return False
+        try:
+            from vtkmodules.vtkCommonMath import vtkMatrix4x4
+            matrix = vtkMatrix4x4()
+            matrix.Identity()
+            actor.SetUserMatrix(matrix)
+            # The drag applies the same preview transform to the model and every
+            # PCA handle. Restore all of them to their committed geometry.
+            for handle in gizmos:
+                handle.SetUserMatrix(matrix)
+            if plotter is not None:
+                plotter.render()
+            return True
+        except Exception:  # noqa: BLE001 — actor may already be removed
+            return False
+
     def set_selected_model(self, source: str | None) -> None:
         """选中模型：显示其包围盒线框（多模型间互斥高亮）；None 取消高亮。"""
         with self._lock:
-            self._selected_source = source
-            meta = self._models.get(source) if source is not None else None
+            identity = self._resolve_model_identity(source) if source is not None else None
+            self._selected_source = identity
+            meta = self._models.get(identity) if identity is not None else None
             actor = meta.get("actor") if meta else None
             self._selected_block = meta.get("block") if meta else None
             plotter = self._interactor
@@ -377,8 +439,16 @@ class ViewportWidget(QWidget):
     def model_block(self, source: str | None) -> str | None:
         """模型所属动态内存块名（未注册 / source 为 None 返回 None）。"""
         with self._lock:
-            meta = self._models.get(source) if source is not None else None
+            identity = self._resolve_model_identity(source) if source is not None else None
+            meta = self._models.get(identity) if identity is not None else None
             return meta.get("block") if meta else None
+
+    def _resolve_model_identity(self, identity: str) -> str | None:
+        """Resolve an internal key or an unambiguous legacy source label."""
+        if identity in self._models:
+            return identity
+        matches = [key for key, model in self._models.items() if model.get("source") == identity]
+        return matches[0] if len(matches) == 1 else None
 
     def highlight_result(self, on: bool) -> None:
         """高亮 / 取消高亮当前选中模型（兼容入口，等价 set_selected_model）。"""
@@ -393,7 +463,8 @@ class ViewportWidget(QWidget):
         try:
             if self._bbox_actor is not None:
                 try:
-                    plotter.remove_actor(self._bbox_actor)
+                    plotter.remove_actor(self._bbox_actor, render=False)
+                    self.render()
                 except Exception:  # noqa: BLE001 — 已移除
                     pass
                 self._bbox_actor = None
@@ -409,7 +480,10 @@ class ViewportWidget(QWidget):
                 line_width=2,
                 name="selected_bbox",
                 pickable=False,
+                render=False,
+                reset_camera=False,
             )
+            self.render()
         except Exception:  # noqa: BLE001 — actor 已被移除等
             pass
 
@@ -519,7 +593,7 @@ class ViewportWidget(QWidget):
                 # 平移箭头（轴向约束平移手柄）
                 arrow = pv.Arrow(start=center, direction=unit, scale=arrow_len)
                 arrow_actor = plotter.add_mesh(
-                    arrow, color=color, name=f"pca_axis_arrow{i}"
+                    arrow, color=color, name=f"pca_axis_arrow{i}", render=False, reset_camera=False,
                 )
                 self._pca_ball_actors.append(arrow_actor)
                 self._gizmo_parts[arrow_actor] = ("translate_axis", unit, arrow_len)
@@ -527,7 +601,7 @@ class ViewportWidget(QWidget):
                 # 旋转环（绕主轴旋转手柄，环面垂直于主轴）
                 ring = _make_ring(center, unit, ring_R, ring_r)
                 ring_actor = plotter.add_mesh(
-                    ring, color=color, name=f"pca_axis_ring{i}"
+                    ring, color=color, name=f"pca_axis_ring{i}", render=False, reset_camera=False,
                 )
                 self._pca_ball_actors.append(ring_actor)
                 self._gizmo_parts[ring_actor] = ("rotate", unit, ring_R)
@@ -537,11 +611,13 @@ class ViewportWidget(QWidget):
             sphere_actor = plotter.add_mesh(
                 sphere, color=(1.0, 0.8, 0.0), opacity=0.5,
                 name="pca_ball_center",
+                render=False, reset_camera=False,
             )
             self._pca_ball_actors.append(sphere_actor)
             self._gizmo_parts[sphere_actor] = ("translate_free", None, 0.05 * diag)
             self._gizmo_colors[sphere_actor] = (1.0, 0.8, 0.0)
             self._last_pca_drawn = pca
+            self.render()
         except Exception:  # noqa: BLE001 — 数据异常 / 无 GL 等
             with self._lock:
                 self._pca_ball_actors = []
@@ -561,9 +637,11 @@ class ViewportWidget(QWidget):
             return
         for actor in actors:
             try:
-                plotter.remove_actor(actor)
+                plotter.remove_actor(actor, render=False)
             except Exception:  # noqa: BLE001 — 已移除
                 pass
+        if actors:
+            self.render()
 
     # ------------------------------------------------------------------
     # 三维球拖拽改位姿（SW/SE 三重轴语义：箭头=轴向平移 / 圆环=绕轴旋转 /
@@ -1029,11 +1107,27 @@ class ViewportWidget(QWidget):
             pass
 
     def render(self) -> None:
-        """触发实时渲染（刷新视口）。"""
+        """Coalesce scene changes into one frame on the Qt event loop."""
+        if not self._closing and self._interactor is not None and not self._frame_timer.isActive():
+            self._frame_timer.start(0)
+
+    def _render_frame(self) -> None:
         with self._lock:
             plotter = self._interactor
-        if plotter is None:
+        if plotter is None or self._closing:
             return
+        if not self._startup_render_started:
+            if not self.isVisible():
+                return
+            self._startup_render_started = True
+            self._ensure_origin_marker()
+            if self._log_service is not None:
+                try:
+                    self._startup_render_observer = plotter.render_window.AddObserver(
+                        "EndEvent", self._on_startup_render_end,
+                    )
+                except Exception as exc:  # noqa: BLE001 — diagnostics should not block rendering
+                    self._log_service.warning("render_backend_unavailable", error=str(exc))
         try:
             plotter.render()
         except Exception:  # noqa: BLE001
@@ -1046,7 +1140,8 @@ class ViewportWidget(QWidget):
         if plotter is None:
             return
         try:
-            plotter.reset_camera()
+            plotter.reset_camera(render=False)
+            self.render()
         except Exception:  # noqa: BLE001
             pass
 
@@ -1057,7 +1152,8 @@ class ViewportWidget(QWidget):
             plotter = self._interactor
         if plotter is None or actor is None or not actor.GetVisibility():
             return False
-        plotter.reset_camera(bounds=actor.GetBounds())
+        plotter.reset_camera(bounds=actor.GetBounds(), render=False)
+        self.render()
         return True
 
     def closeEvent(self, event: Any) -> None:
@@ -1066,6 +1162,8 @@ class ViewportWidget(QWidget):
             event.accept()
             return
         self._closing = True
+        self._remove_startup_render_observer()
+        self._frame_timer.stop()
         interactor = self._interactor
         if interactor is not None:
             try:

@@ -23,17 +23,23 @@
 from __future__ import annotations
 
 import os
-import re
+import hashlib
 import threading
+from pathlib import Path
 from collections.abc import Callable
+from concurrent.futures import Future
 from typing import Any
+
+from core.contracts.model_messages import ModelUpdated
 
 
 def block_name_for(path: str) -> str:
-    """由模型文件路径推导动态内存块名（每个导入文件一个独立块）。"""
-    stem = os.path.splitext(os.path.basename(path))[0]
-    sanitized = re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]+", "_", stem) or "model"
-    return f"stl_{sanitized}"
+    """Derive a stable, collision-resistant block name from the full path."""
+    canonical = os.path.normcase(str(Path(path).expanduser().resolve(strict=False)))
+    stem = Path(canonical).stem
+    safe_stem = "".join(char if char.isalnum() or char in "-_" else "_" for char in stem).strip("_") or "model"
+    digest = hashlib.sha256(canonical.encode("utf-8", errors="surrogatepass")).hexdigest()[:16]
+    return f"stl_{safe_stem[:48]}_{digest}"
 
 
 class StlImportModule:
@@ -86,7 +92,8 @@ class StlImportModule:
         block_name: str = "stl_models",
         on_progress: Callable[[str, float], None] | None = None,
         on_error: Callable[[str, BaseException], None] | None = None,
-    ) -> None:
+        begin_commit: Callable[[], None] | None = None,
+    ) -> Future | None:
         """导入 STL：在一次性计算中异步解析、直写、显示回传。
 
         - 调用前块已由服务管理器经外部动态内存管理器分配就位；
@@ -109,13 +116,14 @@ class StlImportModule:
         if computation is None:
             self._fail(task_id, RuntimeError("computation module not set"), on_error)
             return
-        computation.run_oneshot(
+        future = computation.run_oneshot(
             requester,
             task_id,
             self._import_job,
             requester,
             path,
             block_name,
+            begin_commit,
             on_progress=on_progress,
             on_error=on_error,
         )
@@ -129,13 +137,15 @@ class StlImportModule:
                     "ok": True,
                 }
             )
+        return future
 
     # ------------------------------------------------------------------
     # 内部：导入任务（一次性计算，在线程处理器上执行）
     # ------------------------------------------------------------------
 
     def _import_job(
-        self, requester: str, path: str, block_name: str
+        self, requester: str, path: str, block_name: str,
+        begin_commit: Callable[[], None] | None = None,
     ) -> Any:
         """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。
 
@@ -152,6 +162,12 @@ class StlImportModule:
 
         from .pca_lib import compute_pca
 
+        with self._lock:
+            manager = self._dyn_mgr
+        target = manager.get_block(block_name)
+        if target is None:
+            raise KeyError(f"dynamic memory block not found: {block_name!r}")
+        input_version = target.version
         mesh = trimesh.load(path)  # trimesh.Trimesh（顶点 + 面片）
         if isinstance(mesh, trimesh.Scene):
             # 多几何体场景：合并为单个网格后存储
@@ -168,14 +184,19 @@ class StlImportModule:
         block = dyn_mgr.get_block(block_name)
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
-        mesh.metadata["source"] = os.path.basename(path)  # 模型身份（视口拾取 <-> 面板联动）
+        if begin_commit is not None:
+            begin_commit()
+        source = os.path.basename(path)
+        mesh.metadata["source"] = source  # 展示名；身份由 block 提供
         mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
-        block.set("source", os.path.basename(path))  # 源文件名（资源监控面板显示）
-        block.set("pca", pca)  # 主轴 / 方差 / 质心（面板 PCA 列 + 位姿计算基础）
-        block.set("mesh", mesh)
-        # 显示取数：经显示模块异步从内存读回（独立读取任务，不阻塞本作业）
+        if block is not target:
+            raise RuntimeError("模型内存块已被替换")
+        version = block.set_if_version(input_version, {"source": source, "pca": pca, "mesh": mesh})
+        if version is None:
+            raise RuntimeError("导入期间模型版本已变化，请重试")
+        result = ModelUpdated(block_name, source, version, mesh)
         if display is not None:
-            display.display_async(requester, block_name, "mesh")
+            display.dispatch_result(result)
         return mesh
 
     def _fail(

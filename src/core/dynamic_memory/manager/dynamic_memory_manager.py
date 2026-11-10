@@ -4,7 +4,7 @@
 - 动态内存块生命周期（分配 / 释放）
 - 线程处理器许可控制
 - 静态内存访问（经同意）
-- 变更记录（历史）
+- 动态块生命周期与访问许可（历史由上层领域模块负责）
 - 分配完成通知
 """
 
@@ -14,7 +14,6 @@ import threading
 from typing import Any
 
 from .allocator.allocator import Allocator
-from .change_recorder.change_recorder import ChangeRecorder
 from .deallocator.deallocator import Deallocator
 from .notify_signal.notify_signal import NotifySignal
 from .permit_manager.permit_manager import PermitManager
@@ -31,7 +30,6 @@ class DynamicMemoryManager:
         self._deallocator = Deallocator()
         self._permit = PermitManager()
         self._static = StaticAccess(static_memory_manager)
-        self._recorder = ChangeRecorder()
         self._notify = NotifySignal()
 
     # ------------------------------------------------------------------
@@ -114,13 +112,6 @@ class DynamicMemoryManager:
         self._static.write(requester, key, value, block_name)
 
     # ------------------------------------------------------------------
-    # 变更记录
-    # ------------------------------------------------------------------
-
-    def record_change(self, change: Any) -> None:
-        """记录一次修改情况到历史管理器。"""
-        self._recorder.record(change)
-
     # ------------------------------------------------------------------
     # 分配完成通知
     # ------------------------------------------------------------------
