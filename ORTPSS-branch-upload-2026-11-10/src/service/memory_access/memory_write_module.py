@@ -1,0 +1,93 @@
+"""内存写入模块 (MemoryWriteModule)。
+
+经线程处理器异步写入动态内存块数据（需许可）：
+- 提交写入任务到线程处理器
+- 写入前校验许可（动态内存管理器 -> 线程处理器）
+
+块分配 / 释放均不经本模块：分配由服务管理器经外部动态内存管理器
+任务化下发，释放由核心层动态内存管理器提供（deallocate）。
+执行模块的处理结果由线程处理器直写动态内存（如 STL 导入作业），
+不回投本模块，避免线程池内工人等待工人。
+
+对应架构关系：
+- 内存写入模块 -> 线程处理器 : 异步写入
+"""
+
+from __future__ import annotations
+
+import threading
+from concurrent.futures import Future
+from typing import Any, Callable
+
+
+class MemoryWriteModule:
+    """内存写入模块：经线程处理器异步写入动态内存块数据。"""
+
+    def __init__(
+        self,
+        thread_processor: Any | None = None,
+        dynamic_memory_manager: Any | None = None,
+        log_service: Callable[[dict], None] | None = None,
+    ) -> None:
+        self._lock = threading.RLock()
+        self._tp = thread_processor            # ThreadProcessor
+        self._dyn_mgr = dynamic_memory_manager  # DynamicMemoryManager
+        self._log_service = log_service
+
+    def set_thread_processor(self, thread_processor: Any) -> None:
+        """设置线程处理器。"""
+        with self._lock:
+            self._tp = thread_processor
+
+    def set_dynamic_memory_manager(self, dynamic_memory_manager: Any) -> None:
+        """设置动态内存管理器。"""
+        with self._lock:
+            self._dyn_mgr = dynamic_memory_manager
+
+    # ------------------------------------------------------------------
+    # 写入
+    # ------------------------------------------------------------------
+
+    def write_async(
+        self,
+        requester: str,
+        block_name: str,
+        path: str,
+        value: Any,
+        callback: Callable[[int], None] | None = None,
+    ) -> Future:
+        """经线程处理器异步写入；写入后回调返回新版本号。"""
+        with self._lock:
+            tp, dyn_mgr = self._tp, self._dyn_mgr
+        if tp is None or not tp.running:
+            raise RuntimeError("thread processor is not running")
+        if dyn_mgr is not None and not dyn_mgr.has_permit(requester):
+            raise PermissionError(f"no permit for requester: {requester!r}")
+
+        def _task() -> int:
+            block = dyn_mgr.get_block(block_name) if dyn_mgr is not None else None
+            if block is None:
+                raise KeyError(f"dynamic memory block not found: {block_name!r}")
+            version = block.set_many({path: value})
+            if callback is not None:
+                callback(version)
+            return version
+
+        submit_control = getattr(tp, "submit_control", None)
+        return submit_control(_task) if submit_control is not None else tp.submit(_task)
+
+    def write(
+        self,
+        requester: str,
+        block_name: str,
+        path: str,
+        value: Any,
+        timeout: float | None = None,
+    ) -> int:
+        """同步写入：提交异步任务并等待完成，返回新版本号。"""
+        future = self.write_async(requester, block_name, path, value)
+        return future.result(timeout=timeout)
+
+    def __repr__(self) -> str:
+        with self._lock:
+            return f"MemoryWriteModule(tp={'set' if self._tp is not None else 'none'})"
