@@ -4,7 +4,7 @@
 - 核心区：MemoryManager（静态 / 动态 / 外部动态内存管理器）
 - 服务层：ServiceManager（调度授权 + 线程处理器）
 - 业务层：BusinessScheduler（信号分发 + 成果输出）
-- 交互层：InputInteractor / ThrottleCoalescer / FileHandler
+- 交互层：InputInteractor / ThrottleCoalescer
           / OutputInteractor / Display / FileWriter
 - 层外：LoggingService（一份日志看全局，注入四层）
 - GUI：MainWindow（菜单 / 工具栏 / 3D 视口 / 状态栏 / 资源监控面板停靠）
@@ -70,7 +70,6 @@ _setup_dll_search_paths()
 from business.business_scheduler import BusinessScheduler
 from business.modules.ui_shell import register_ui_handlers
 from core.runtime_cpu import available_cpu_count
-from interaction.input.file_handler import FileHandler
 from interaction.input.input_interactor import InputInteractor
 from interaction.input.throttle_coalescer import ThrottleCoalescer
 from interaction.output.display import Display
@@ -99,7 +98,6 @@ def build_app_context(
 ) -> SimpleNamespace:
     """装配四层架构 + 层外日志服务，返回应用上下文。
 
-    上下文包含：log_svc / svc / biz / interactor / throttle / file_handler
     / output / display / file_writer 等组件引用。
     """
     from core.dynamic_memory.manager.dynamic_memory_manager import DynamicMemoryManager
@@ -141,7 +139,6 @@ def build_app_context(
     interactor = InputInteractor(
         throttle_coalescer=throttle, sink=biz.acquisition.receive, log_service=log_svc
     )
-    file_handler = FileHandler(input_interactor=interactor, log_service=log_svc)
     file_writer = FileWriter(log_service=log_svc)
     display = Display(log_service=log_svc)
     output = OutputInteractor(
@@ -168,7 +165,6 @@ def build_app_context(
         biz=biz,
         interactor=interactor,
         throttle=throttle,
-        file_handler=file_handler,
         output=output,
         display=display,
         file_writer=file_writer,
@@ -206,7 +202,6 @@ def build_preview_context() -> SimpleNamespace:
         biz=biz,
         interactor=interactor,
         throttle=None,
-        file_handler=None,
         output=output,
         display=display,
     )
@@ -319,7 +314,6 @@ def main(argv: list[str] | None = None) -> int:
             input_interactor=ctx.interactor,
             output_interactor=ctx.output,
             display=ctx.display,
-            file_handler=ctx.file_handler,
             mode="preview" if args.ui_preview else "normal",
         )
         ctx.log_svc.info(

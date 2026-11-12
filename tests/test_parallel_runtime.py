@@ -89,3 +89,18 @@ def test_pca_covariance_matches_previous_kernel_with_large_coordinates():
     covariance = axes.T @ np.diag(pca["values"]) @ axes
     np.testing.assert_allclose(pca["center"], vertices.mean(axis=0), rtol=0, atol=0)
     np.testing.assert_allclose(covariance, np.cov((vertices - vertices.mean(axis=0)).T), atol=1e-12)
+
+
+def test_pca_large_path_matches_small_path(monkeypatch):
+    import numpy as np
+    from service.execution.one_shot_compute import pca_lib
+
+    vertices = np.random.default_rng(8).normal(size=(1000, 3)) * [2, 3, 5] + 1e9
+    mesh = SimpleNamespace(vertices=vertices)
+    expected = compute_pca(mesh)
+    monkeypatch.setattr(pca_lib, "_CHUNKED_PCA_VERTEX_THRESHOLD", 10)
+    monkeypatch.setattr(pca_lib, "_PCA_CHUNK_SIZE", 137)
+    actual = compute_pca(mesh)
+    np.testing.assert_allclose(actual["center"], expected["center"], rtol=0, atol=1e-5)
+    np.testing.assert_allclose(actual["values"], expected["values"], rtol=1e-7)
+    np.testing.assert_allclose(np.abs(actual["axes"]), np.abs(expected["axes"]), atol=1e-7)

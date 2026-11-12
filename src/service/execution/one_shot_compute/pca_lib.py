@@ -1,6 +1,6 @@
 """PCA 共享计算 (pca_lib)。
 
-顶点协方差矩阵特征分解（库函数：np.cov + np.linalg.eigh），
+顶点协方差矩阵特征分解（NumPy + np.linalg.eigh），
 供 STL 导入落块与模型位姿落地后的重算共用——PCA 计算统一走本模块，
 不在各功能模块重复实现。
 另提供 pca_to_transform：由当前与目标 PCA 推导位姿变换矩阵
@@ -12,6 +12,12 @@ from __future__ import annotations
 from typing import Any
 
 
+# Above this size, avoid materializing both a full float64 vertex array and its
+# centered copy.
+_CHUNKED_PCA_VERTEX_THRESHOLD = 250_000
+_PCA_CHUNK_SIZE = 65_536
+
+
 def compute_pca(mesh: Any) -> dict | None:
     """顶点协方差 PCA：特征分解得主轴方向、各轴方差与质心。
 
@@ -21,13 +27,28 @@ def compute_pca(mesh: Any) -> dict | None:
     try:
         import numpy as np
 
-        vertices = np.asarray(mesh.vertices, dtype=np.float64)
+        vertices = np.asarray(mesh.vertices)
         if vertices.shape[0] < 3:
             return None
-        center = vertices.mean(axis=0)
-        centered = vertices - center
-        centered -= centered.mean(axis=0)
-        covariance = (centered.T @ centered) / (len(centered) - 1)
+        if len(vertices) <= _CHUNKED_PCA_VERTEX_THRESHOLD:
+            vertices = np.asarray(vertices, dtype=np.float64)
+            center = vertices.mean(axis=0)
+            centered = vertices - center
+            centered -= centered.mean(axis=0)
+            covariance = (centered.T @ centered) / (len(centered) - 1)
+        else:
+            # Two-pass centered covariance, bounded temporary storage.
+            center = np.zeros(3, dtype=np.float64)
+            for start in range(0, len(vertices), _PCA_CHUNK_SIZE):
+                center += np.asarray(vertices[start:start + _PCA_CHUNK_SIZE], dtype=np.float64).sum(axis=0)
+            center /= len(vertices)
+            covariance = np.zeros((3, 3), dtype=np.float64)
+            residual = np.zeros(3, dtype=np.float64)
+            for start in range(0, len(vertices), _PCA_CHUNK_SIZE):
+                chunk = np.asarray(vertices[start:start + _PCA_CHUNK_SIZE], dtype=np.float64) - center
+                residual += chunk.sum(axis=0)
+                covariance += chunk.T @ chunk
+            covariance = (covariance - np.outer(residual, residual) / len(vertices)) / (len(vertices) - 1)
         values, vectors = np.linalg.eigh(covariance)
         order = np.argsort(values)[::-1]  # eigh 升序 -> 主成分在前
         return {

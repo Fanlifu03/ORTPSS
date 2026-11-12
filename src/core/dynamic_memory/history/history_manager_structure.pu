@@ -28,7 +28,7 @@ package "历史管理器 HistoryManager" as History #D7E7F8 {
 }
 
 ' ===================== 协作对象 =====================
-component "变更记录器\nChangeRecorder" as Recorder #FFF2CC
+component "位姿历史\nPoseHistoryStore" as Recorder #FFF2CC
 component "线程处理器\nThreadProcessor" as Thread #FFF2CC
 
 ' ===================== 关系 =====================

@@ -46,7 +46,8 @@ def test_unavailable_command_replies_once_without_forwarding(action_id):
 
 def test_preview_uses_sample_source_and_resets_scene():
     ctx = build_preview_context()
-    assert ctx.svc is None and ctx.throttle is None and ctx.file_handler is None
+    assert ctx.svc is None and ctx.throttle is None
+    assert not hasattr(ctx, "file_writer")
     replies = []
     ctx.display.set_sink(replies.append)
     gateway = CommandGateway(ctx.interactor)
@@ -174,7 +175,13 @@ def test_renderer_is_logged_once_after_the_first_visible_frame(monkeypatch):
             self.render = Mock()
 
     monkeypatch.setitem(sys.modules, "pyvistaqt", SimpleNamespace(QtInteractor=Interactor))
-    monkeypatch.setattr(ViewportWidget, "_ensure_origin_marker", Mock())
+
+    def ensure_origin_marker_stub(self):
+        # A regular function preserves descriptor binding on Qt 6.11 QWidget
+        # subclasses; storing Mock in the class dictionary can crash Qt type setup.
+        return None
+
+    monkeypatch.setattr(ViewportWidget, "_ensure_origin_marker", ensure_origin_marker_stub)
     app = QApplication.instance() or QApplication([])
     logger = Mock()
     view = ViewportWidget(log_service=logger)

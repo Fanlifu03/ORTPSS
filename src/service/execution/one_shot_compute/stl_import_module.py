@@ -28,6 +28,7 @@ import threading
 from pathlib import Path
 from collections.abc import Callable
 from concurrent.futures import Future
+from time import perf_counter
 from typing import Any
 
 from core.contracts.model_messages import ModelUpdated
@@ -160,22 +161,38 @@ class StlImportModule:
         """
         import trimesh
 
+        from .binary_stl import load_large_binary_stl
         from .pca_lib import compute_pca
+        from .viewport_preview import build_viewport_preview
 
         with self._lock:
             manager = self._dyn_mgr
         target = manager.get_block(block_name)
         if target is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
-        input_version = target.version
-        mesh = trimesh.load(path)  # trimesh.Trimesh（顶点 + 面片）
+        input_version, previous = target.snapshot(("viewport_mesh",))
+        start = perf_counter()
+        mesh = load_large_binary_stl(path) if Path(path).suffix.lower() == ".stl" else None
+        chunked_binary = mesh is not None
+        if mesh is None:
+            mesh = trimesh.load(path)
         if isinstance(mesh, trimesh.Scene):
             # 多几何体场景：合并为单个网格后存储
             geoms = list(mesh.geometry.values())
             mesh = (
                 trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
             )
-        pca = compute_pca(mesh)  # 共享 PCA 计算（pca_lib，库函数实现）
+        parsed = perf_counter()
+        pca = compute_pca(mesh)
+        pca_done = perf_counter()
+        viewport_mesh = None
+        if isinstance(mesh, trimesh.Trimesh):
+            try:
+                viewport_mesh = build_viewport_preview(mesh)
+            except ImportError:
+                # The headless import path can run without visualization dependencies.
+                pass
+        preview_done = perf_counter()
         # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
         with self._lock:
             tp, dyn_mgr, display = self._tp, self._dyn_mgr, self._display
@@ -191,10 +208,23 @@ class StlImportModule:
         mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
         if block is not target:
             raise RuntimeError("模型内存块已被替换")
-        version = block.set_if_version(input_version, {"source": source, "pca": pca, "mesh": mesh})
+        model_data = {"source": source, "pca": pca, "mesh": mesh}
+        if viewport_mesh is not None or previous["viewport_mesh"] is not None:
+            model_data["viewport_mesh"] = viewport_mesh
+        version = block.set_if_version(input_version, model_data)
         if version is None:
             raise RuntimeError("导入期间模型版本已变化，请重试")
-        result = ModelUpdated(block_name, source, version, mesh)
+        if self._log_service is not None:
+            self._log_service({
+                "event": "stl_import_geometry", "block": block_name, "version": version,
+                "chunked_binary": chunked_binary, "vertices": len(mesh.vertices),
+                "faces": len(mesh.faces) if isinstance(mesh, trimesh.Trimesh) else None,
+                "preview_faces": viewport_mesh.n_cells if viewport_mesh is not None else None,
+                "parse_ms": round((parsed - start) * 1000, 1),
+                "pca_ms": round((pca_done - parsed) * 1000, 1),
+                "preview_ms": round((preview_done - pca_done) * 1000, 1),
+            })
+        result = ModelUpdated(block_name, source, version, mesh, viewport_mesh=viewport_mesh)
         if display is not None:
             display.dispatch_result(result)
         return mesh

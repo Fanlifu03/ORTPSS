@@ -26,11 +26,11 @@ if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
     nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv |
         Out-File (Join-Path $Results 'environment.txt') -Append
 }
-Get-FileHash -Algorithm SHA256 src/main.py, src/service/execution/thread_processor.py, src/interaction/gui/viewport_widget.py |
+Get-FileHash -Algorithm SHA256 src/main.py, src/service/execution/thread_processor.py, src/interaction/gui/viewport_widget.py, tests/gui/test_workbench_boundary.py |
     Out-File (Join-Path $Results 'environment.txt') -Append
 ~~~
 
-另记 Windows 版本、电源模式、会话类型和缩放比例。i5-12600KF 的硬件规格为 10 核、16 逻辑处理器，测试脚本另行记录进程实际可用的逻辑 CPU 数。[Intel 规格](https://www.intel.com/content/www/us/en/products/sku/134590/intel-core-i512600kf-processor-20m-cache-up-to-4-90-ghz/specifications.html)
+另记 Windows 版本、电源模式、会话类型和缩放比例。若部署账号的临时目录写入受限，将 `$Results` 指向该账号可写的结果目录。i5-12600KF 的硬件规格为 10 核、16 逻辑处理器，测试脚本另行记录进程实际可用的逻辑 CPU 数。[Intel 规格](https://www.intel.com/content/www/us/en/products/sku/134590/intel-core-i512600kf-processor-20m-cache-up-to-4-90-ghz/specifications.html)
 
 ## 2. 核验普通启动
 
@@ -38,7 +38,7 @@ Get-FileHash -Algorithm SHA256 src/main.py, src/service/execution/thread_process
 & $Python src/main.py 2>&1 | Tee-Object (Join-Path $Results 'startup.log')
 ~~~
 
-窗口出现后，先在底部「日志」确认出现 `runtime_parallelism` 和 `render_backend`，再关闭应用并保留完整日志。部署机原启动日志在 `app_started` 后约 134 ms 退出，早于旧版 300 ms 的日志定时器。独立 GUI 回归日志记录了实际 RTX 4060 Ti 渲染器。新版在首个可见 VTK 帧完成后报告渲染器，请在部署机复测短会话和正常关闭。
+窗口出现后，先在底部「日志」确认出现 `runtime_parallelism` 和 `render_backend`，再关闭应用并保留完整日志。部署机原启动日志在 `app_started` 后约 134 ms 退出，早于旧版 300 ms 的日志定时器。独立 GUI 回归日志记录了实际 RTX 4060 Ti 渲染器。新版在首个可见 VTK 帧完成后报告渲染器。2026-11-12 复测中，短会话与正常关闭分别在约 78 ms、81 ms 记录到 RTX 4060 Ti 渲染器；本轮 BLAS/LAPACK 自检未失败。该结果仅描述本轮部署机。
 
 部署预演中出现过一次 BLAS/LAPACK 启动失败，正式测量未复现。新版启动自检失败时会记录解释器、子进程退出码及可用的 stderr。若复现，请回传 `crash.log`、启动日志和该次启动方式。
 
@@ -59,6 +59,7 @@ from queue import Queue
 from statistics import median
 import sys
 from tempfile import TemporaryDirectory
+from contextlib import nullcontext
 from time import perf_counter, process_time
 
 parser = argparse.ArgumentParser()
@@ -67,6 +68,7 @@ parser.add_argument("--workers", type=int)
 parser.add_argument("--blas", type=int)
 parser.add_argument("--models", type=int, default=16)
 parser.add_argument("--out", type=Path, required=True)
+parser.add_argument("--data", type=Path, help="可选：指定可写 STL 数据目录")
 args = parser.parse_args()
 sys.path.insert(0, str(args.repo / "src"))
 from main import _configure_native_threads, available_cpu_count, build_app_context
@@ -78,7 +80,9 @@ import trimesh
 from core.contracts.ui_messages import TaskEvent
 
 samples = []
-with TemporaryDirectory(prefix="ortpss-stl-") as folder:
+data_context = TemporaryDirectory(prefix="ortpss-stl-") if args.data is None else nullcontext(str(args.data))
+with data_context as folder:
+    Path(folder).mkdir(parents=True, exist_ok=True)
     mesh = trimesh.creation.icosphere(subdivisions=6)
     blob = mesh.export(file_type="stl")
     paths = []
@@ -100,7 +104,7 @@ with TemporaryDirectory(prefix="ortpss-stl-") as folder:
             task_ids = [f"perf-{attempt}-{index}" for index in range(len(paths))]
             start_wall, start_cpu = perf_counter(), process_time()
             for path, task_id in zip(paths, task_ids):
-                assert context.file_handler.open_file(str(path), file_type="stl", task_id=task_id), path
+                assert context.interactor.handle_file_open(str(path), file_type="stl", task_id=task_id), path
             pending = set(task_ids)
             while pending:
                 event = results.get(timeout=90)
@@ -133,20 +137,23 @@ print(json.dumps(output, indent=2))
 
 ~~~powershell
 $CpuScript = Join-Path $Results 'cpu_stl.py'
-& $Python $CpuScript --repo $Repo --out (Join-Path $Results 'cpu-auto.json')
+$StlData = Join-Path $Results 'stl-data'
+New-Item -ItemType Directory -Path $StlData | Out-Null
+& $Python $CpuScript --repo $Repo --data $StlData --out (Join-Path $Results 'cpu-auto.json')
 if ($LASTEXITCODE -ne 0) { throw "CPU 自动组失败" }
 foreach ($Workers in 4, 8, 10, 16) {
-    & $Python $CpuScript --repo $Repo --workers $Workers --blas 1 --out (Join-Path $Results ("cpu-" + $Workers + ".json"))
+    & $Python $CpuScript --repo $Repo --data $StlData --workers $Workers --blas 1 --out (Join-Path $Results ("cpu-" + $Workers + ".json"))
     if ($LASTEXITCODE -ne 0) { throw "CPU 对照组失败，workers=$Workers" }
 }
-& $Python $CpuScript --repo $Repo --models 1 --out (Join-Path $Results 'cpu-single.json')
+& $Python $CpuScript --repo $Repo --data $StlData --models 1 --out (Join-Path $Results 'cpu-single.json')
+if ($LASTEXITCODE -ne 0) { throw "CPU 单文件组失败" }
 ~~~
 
 计时覆盖 STL 入队、解析、PCA、写入及任务终态。单文件延迟和批量吞吐分别比较。`cpu_seconds_per_wall_second` 为进程累计 CPU 时间除以经过时间，约 6 表示平均消耗约 6 个逻辑 CPU 的等效时间。保留全部原始样本。若较少 worker 的批量耗时更短，记录差距及五批波动。
 
 ### 可选：交错轮次复测
 
-若需确认自动 16-worker 与显式 8/16-worker 结果的稳定性，可在同一机器、同一电源模式和相近后台负载下交错运行，例如每轮依次执行 auto、8、16、16、8、auto；各组仍独立进程、同样预热一批并记录五批，且保持相同数据规模和 BLAS 条件。报告每轮中位数及批内波动，不把先后顺序或温度变化当成 worker 效应。部署机本轮数据为 auto16 中位 0.3264 s、4-worker 0.4058 s、显式 16-worker 0.3070 s、8-worker 0.3243 s、10-worker 0.3404 s；每组 5 批、每批 16 件，所有组 BLAS=1。auto16 相对 4-worker 耗时低 19.57%、吞吐高 24.33%。这只描述本机本轮样本；保留自动 16-worker 默认，不从本轮推断 P/E 核原因或 BLAS 最优配置。
+若需确认自动 16-worker 与显式 8/16-worker 结果的稳定性，可在同一机器、同一电源模式和相近后台负载下依次执行 auto、8、16、16、8、auto。各组使用独立进程，同样预热一批并记录五批，保持相同数据规模和 BLAS 条件。报告每轮中位数及批内波动。2026-11-12 部署机对照测试中，自动 16-worker 组中位数为 0.3116 s，4-worker 组为 0.4098 s，耗时降低约 24%。交错复测的两轮自动 16-worker 均快于两轮 8-worker。所有组的 BLAS 线程预算均为 1。
 
 ## 4. 可见 OpenGL 视口测试
 
@@ -166,6 +173,7 @@ parser.add_argument("--resolution", type=int, default=228)
 parser.add_argument("--width", type=int, default=1280)
 parser.add_argument("--height", type=int, default=720)
 parser.add_argument("--out", type=Path, required=True)
+parser.add_argument("--pca-ball", action="store_true", help="显示 PCA 三维球")
 args = parser.parse_args()
 sys.path.insert(0, str(args.repo / "src"))
 from main import _configure_native_threads, _vtk_cpu_backend, available_cpu_count
@@ -196,6 +204,14 @@ try:
     idle_frames = completed[0]
     mesh = pv.Sphere(theta_resolution=args.resolution, phi_resolution=args.resolution)
     view.add_mesh(mesh, source="perf", name="perf", reset_camera=True)
+    if args.pca_ball:
+        view.draw_pca_ball({
+            "center": [0.0, 0.0, 0.0],
+            "axes": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "values": [3.0, 2.0, 1.0],
+        })
+        if view._pca_renderer is None or len(view._pca_ball_actors) != 7:
+            raise RuntimeError("PCA 三维球初始化失败")
     QTest.qWait(600)
     camera = view.plotter.camera
     intervals = []
@@ -219,7 +235,11 @@ try:
         "idle_frames_in_1_2s": idle_frames, "frame_count": len(intervals),
         "mean_fps": 1000 * len(intervals) / sum(intervals),
         "median_frame_ms": median(intervals),
+        "pca_ball": args.pca_ball,
         "p95_frame_ms": ordered[(95 * len(ordered) + 99) // 100 - 1],
+        "p99_frame_ms": ordered[(99 * len(ordered) + 99) // 100 - 1],
+        "max_frame_ms": max(intervals),
+        "over_16_7ms": sum(value > 16.7 for value in intervals),
         "frame_ms": intervals,
     }
     args.out.write_text(json.dumps(result, indent=2), encoding="utf-8")
@@ -234,7 +254,29 @@ $GpuScript = Join-Path $Results 'gpu_viewport.py'
 & $Python $GpuScript --repo $Repo --resolution 710 --out (Join-Path $Results 'gpu-1m.json')
 ~~~
 
-重点记录 10 万面平均 FPS、P95 帧时间和实际渲染器。工作包的参考目标为 30 FPS。任务管理器可辅助观察 Python 进程的 GPU「3D」引擎与专用显存。脚本测量从请求绘制、处理 Qt 事件到 VTK EndEvent 的端到端帧完成时间。部署机本轮 RTX 4060 Ti 在 1280×720、100% DPI 下，10 万面为 120.50 FPS（P95 8.823 ms），100 万面为 120.42 FPS（P95 8.755 ms）。两组均达到 30 FPS，帧率与约 119 Hz 的显示刷新节拍接近。可选压力测试可单独提高窗口分辨率，高 DPI、4K 或生产 STL 的结果另存。
+重点记录 10 万面平均 FPS、P95 帧时间和实际渲染器。工作包的参考目标为 30 FPS。任务管理器可辅助观察 Python 进程的 GPU「3D」引擎与专用显存。脚本测量从请求绘制、处理 Qt 事件到 VTK EndEvent 的端到端帧完成时间。2026-11-12 部署机复测中，RTX 4060 Ti 在 1280×720 和实际 2560×1421 视口下，10 万面与 100 万面四组均约 120.4 FPS，帧耗时 P95 为 8.64–8.81 ms。帧率与约 119 Hz 的显示刷新节拍接近。提高窗口分辨率时以输出中的 `vtk_pixel_size` 为准，高 DPI、4K 或生产 STL 的结果另存。
+
+### 可选的 PCA 三维球开关对照
+
+第三轮四组首跑的帧耗时 P95 为 9.18–9.56 ms，其中两组的首跑出现约 79 ms、174 ms 的长帧，同参数复测未再出现同量级长帧。第三轮性能脚本未开启三维球。要测量独立渲染层的开销，在同一部署构建、窗口和刷新率下依次运行关闭、开启、开启、关闭四组。保持前台窗口可见，保留每组原始帧和 `pca_ball` 字段。
+
+~~~powershell
+$GpuScript = Join-Path $Results 'gpu_viewport.py'
+$Cases = @(
+    @{ Name = '01-off'; Flags = @() }
+    @{ Name = '02-on'; Flags = @('--pca-ball') }
+    @{ Name = '03-on'; Flags = @('--pca-ball') }
+    @{ Name = '04-off'; Flags = @() }
+)
+foreach ($Case in $Cases) {
+    $Flags = $Case.Flags
+    $Out = Join-Path $Results ("gpu-pca-" + $Case.Name + ".json")
+    & $Python $GpuScript --repo $Repo --resolution 710 --width 1280 --height 720 --out $Out @Flags
+    if ($LASTEXITCODE -ne 0) { throw "PCA 视口对照失败，组别 $($Case.Name)" }
+}
+~~~
+
+逐组比较中位帧耗时、P95、P99、最大帧耗时和超过 16.7 ms 的帧数。保留首跑和复测的所有原始帧，并记录两次开启相对关闭的变化是否同向。
 
 ## 5. 功能回归和反馈
 

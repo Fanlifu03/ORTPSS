@@ -60,8 +60,7 @@
 
 动态内存管理器不装配通用变更记录器。当前只有模型位姿变换具备撤销/重做，
 由 `ModelTransformModule` 通过 `PoseHistoryStore` 维护；普通内存写入和重新导入
-会改变块版本并使该位姿历史失效。`change_recorder/` 中的类与设计稿是未接入的
-旧接口，不属于当前管理器职责。
+会改变块版本并使该位姿历史失效。`change_recorder/` 仅保留退役设计稿，不属于当前管理器职责。
 
 ### 3.5 分配完成通知
 
@@ -138,10 +137,9 @@ src/core/dynamic_memory/
     │   ├── static_access_design.pu
     │   ├── static_access_design.md
     │   └── static_access.py
-    ├── change_recorder/                  # 变更记录器 ChangeRecorder
+    ├── change_recorder/                  # 历史设计稿
     │   ├── change_recorder_design.pu
     │   ├── change_recorder_design.md
-    │   └── change_recorder.py
     └── notify_signal/                    # 分配完成通知 NotifySignal
         ├── notify_signal_design.pu
         ├── notify_signal_design.md

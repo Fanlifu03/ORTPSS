@@ -13,6 +13,7 @@ class ModelUpdated:
     version: int
     mesh: Any
     restoring_pose: bool = False
+    viewport_mesh: Any | None = None
 
 
 @dataclass(frozen=True)

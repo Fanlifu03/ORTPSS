@@ -179,27 +179,44 @@ def test_stl_service_keeps_same_named_models_separate_and_reimport_replaces(tmp_
         service.stop()
 
 
-def test_real_stl_pose_undo_redo_round_trip(tmp_path):
+@pytest.mark.parametrize("simplified_view", [False, True])
+def test_real_stl_pose_undo_redo_round_trip(tmp_path, monkeypatch, simplified_view):
     np = pytest.importorskip("numpy")
     trimesh = pytest.importorskip("trimesh")
     dynamic, service = _service_with_memory()
     path = tmp_path / "pose.stl"
     try:
-        _write_box_stl(path, trimesh, (1, 2, 3))
+        if simplified_view:
+            pytest.importorskip("pyvista")
+            from service.execution.one_shot_compute import viewport_preview
+
+            monkeypatch.delenv("ORTPSS_FULL_RES_VIEWPORT", raising=False)
+            monkeypatch.setattr(viewport_preview, "_PREVIEW_THRESHOLD", 1)
+            trimesh.creation.uv_sphere(count=[84, 84]).export(path)
+        else:
+            _write_box_stl(path, trimesh, (1, 2, 3))
         assert service.receive_signal("pose-import", "stl_import", path=str(path))
         assert _wait_service_task(service, "pose-import")["status"] == "succeeded"
         block_name = block_name_for(str(path))
         block = dynamic.get_block(block_name)
         original = block.get("mesh").vertices.copy()
+        preview = block.get("viewport_mesh")
+        if simplified_view:
+            assert 0 < preview.n_cells < len(block.get("mesh").faces)
+            preview_points = preview.points.copy()
         transform = np.eye(4)
         transform[:3, 3] = [4, -2, 1]
         assert service.receive_signal("pose-move", "model_transform", block_name=block_name, matrix=transform.ravel().tolist())
         assert _wait_service_task(service, "pose-move")["status"] == "succeeded"
         moved = block.get("mesh").vertices.copy()
         assert not np.allclose(original, moved)
+        if simplified_view:
+            np.testing.assert_allclose(block.get("viewport_mesh").points, preview_points + transform[:3, 3], atol=1e-6)
         assert service.receive_signal("pose-undo", "model.pose.undo", block_name=block_name)
         assert _wait_service_task(service, "pose-undo")["status"] == "succeeded"
-        np.testing.assert_allclose(block.get("mesh").vertices, original)
+        np.testing.assert_allclose(block.get("mesh").vertices, original, atol=1e-12)
+        if simplified_view:
+            np.testing.assert_allclose(block.get("viewport_mesh").points, preview_points, atol=1e-6)
         assert service.receive_signal("pose-redo", "model.pose.redo", block_name=block_name)
         assert _wait_service_task(service, "pose-redo")["status"] == "succeeded"
         np.testing.assert_allclose(block.get("mesh").vertices, moved)

@@ -31,7 +31,6 @@ flowchart TB
     subgraph 交互层 Interaction
         II[InputInteractor]
         TH[ThrottleCoalescer]
-        FH[FileHandler]
         OUT[OutputInteractor]
         DISP[Display]
         FW[FileWriter]
@@ -83,7 +82,6 @@ from core.external_dynamic_memory_manager.external_dynamic_memory_manager import
 )
 from core.memory_manager.memory_manager import MemoryManager
 from core.static_memory.manager.static_memory_manager import StaticMemoryManager
-from interaction.input.file_handler import FileHandler
 from interaction.input.input_interactor import InputInteractor
 from interaction.input.throttle_coalescer import ThrottleCoalescer
 from interaction.output.display import Display
@@ -100,7 +98,7 @@ from service.service_manager import ServiceManager
 | 核心区 | `MemoryManager` / `StaticMemoryManager` / `DynamicMemoryManager` / `ExternalDynamicMemoryManager` | 静态 / 动态 / 外部动态内存管理 |
 | 服务层 | `ServiceManager` | 调度授权 + 线程处理器 |
 | 业务层 | `BusinessScheduler` | 信号分发 + 成果输出 |
-| 交互层 | `InputInteractor` / `ThrottleCoalescer` / `FileHandler` / `OutputInteractor` / `Display` / `FileWriter` | 输入 / 输出链路 |
+| 交互层 | `InputInteractor` / `ThrottleCoalescer` / `OutputInteractor` / `Display` / `FileWriter` | 输入 / 输出链路 |
 | 层外 | `LoggingService`, `INFO` | 全局日志服务与日志级别 |
 
 ## 5. `build_app_context()`：装配应用上下文
@@ -155,7 +153,6 @@ biz = BusinessScheduler(
 ```python
 throttle = ThrottleCoalescer(interval=0.05, sink=biz.acquisition.receive, log_service=log_svc)
 interactor = InputInteractor(throttle_coalescer=throttle, sink=biz.acquisition.receive, log_service=log_svc)
-file_handler = FileHandler(input_interactor=interactor, log_service=log_svc)
 file_writer = FileWriter(log_service=log_svc)
 display = Display(log_service=log_svc)
 output = OutputInteractor(display=display, file_writer=file_writer, log_service=log_svc)
@@ -180,7 +177,7 @@ biz.register_handler("file_save", lambda sig: log_svc.info("project_save", path=
 ```python
 return SimpleNamespace(
     log_svc=log_svc, mm=mm, svc=svc, biz=biz,
-    interactor=interactor, throttle=throttle, file_handler=file_handler,
+    interactor=interactor, throttle=throttle,
     output=output, display=display, file_writer=file_writer,
 )
 ```

@@ -15,7 +15,6 @@ skinparam linetype ortho
 package "交互层 (Interaction)" as pres #FDF3E7 {
     package "输入 (Input)" as pres_in #FCE4D6 {
         package "GUI 命令 (CommandGateway)" as pres_cmd #FBD5B5
-        package "文件 (File)" as pres_file #FDE9D9
         component "输入交互器\nInputInteractor" as App_Input
         component "高频节流器\nThrottleCoalescer" as Pres_Throttle
     }
@@ -88,7 +87,6 @@ component "日志服务\nLoggingService" as Log_Service
 
 ' ===================== 依赖关系 =====================
 pres_cmd --> App_Input : 工作台命令（低频直通）
-pres_file --> App_Input : 文件信号
 
 
 ' --- 输入交互器 -> 高频节流器（高频事件） ---

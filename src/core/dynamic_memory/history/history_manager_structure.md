@@ -15,7 +15,7 @@
 历史管理器是核心区「动态内存 (DynamicMemory)」下的组件，负责**记录动态内存块的修改情况**，支持历史读取与撤销 / 重做。
 
 **主要调用者：**
-- **变更记录器**（动态内存管理器内）：记录修改情况
+- 服务层 `PoseHistoryStore`：提交位姿历史记录（调用 `HistoryManager.record` / `record_change`）
 - **线程处理器**：经同意后读取历史数据（回滚 / 历史恢复）
 
 ---
@@ -68,7 +68,7 @@
 | 功能 | 构造并记录一次修改，返回该记录 |
 | 形参 | `block_name: str`；`path: str`；`old_value: Any`；`new_value: Any`；`version: int` |
 | 输出 | `ChangeRecord` — 新建的修改记录 |
-| 谁调用 | 动态内存管理器 / 变更记录器 |
+| 谁调用 | PoseHistoryStore |
 
 #### `record(change)`
 | 项目 | 说明 |
@@ -76,7 +76,7 @@
 | 功能 | 记录一条已构造的修改记录（自动分配序号） |
 | 形参 | `change: ChangeRecord` |
 | 输出 | 无 |
-| 谁调用 | 变更记录器（`ChangeRecorder.record`） |
+| 谁调用 | PoseHistoryStore |
 
 ---
 
@@ -185,7 +185,7 @@ rec = history.redo()                  # 重新应用记录1（new_value="running
 
 | 架构图关系 | 落点 |
 | --- | --- |
-| 动态内存管理器 → 历史管理器：记录修改情况 | `record` / `record_change`（变更记录器调用） |
+| PoseHistoryStore → HistoryManager | `record` / `record_change`（PoseHistoryStore 调用） |
 | 线程处理器 → 历史管理器：读取数据（经同意） | `records` / `records_for_block` 等读取方法 |
 | 撤销 / 重做 | `undo` / `redo` / `can_undo` / `can_redo` |
 

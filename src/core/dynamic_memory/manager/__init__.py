@@ -5,7 +5,6 @@
 - deallocator: 释放器
 - permit_manager: 许可管理器
 - static_access: 静态内存访问
-- change_recorder: 旧接口，未装配（已弃用）
 - notify_signal: 分配完成通知
 """
 

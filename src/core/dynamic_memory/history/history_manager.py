@@ -63,7 +63,7 @@ class HistoryManager:
             return record
 
     def record(self, change: ChangeRecord) -> None:
-        """记录一次修改（由变更记录器调用）。"""
+        """记录一次修改。"""
         with self._lock:
             self._seq += 1
             change.seq = self._seq

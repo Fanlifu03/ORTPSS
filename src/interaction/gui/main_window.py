@@ -71,7 +71,6 @@ class MainWindow(QMainWindow):
         input_interactor: Any | None = None,
         output_interactor: Any | None = None,
         display: Any | None = None,
-        file_handler: Any | None = None,
         parent: Any | None = None,
         *,
         mode: str = "normal",
@@ -82,7 +81,6 @@ class MainWindow(QMainWindow):
         self._ii = input_interactor
         self._oi = output_interactor
         self._display = display
-        self._fh = file_handler
         self._mode = mode
         self._closing = False
         self._model_versions: dict[str, int] = {}
@@ -406,7 +404,7 @@ class MainWindow(QMainWindow):
             self._act_edit_pca.setEnabled(checked)
         if checked:
             self.statusBar().showMessage(
-                "三维球已开启：点击「编辑 PCA」进入位姿编辑（可拖动球体 / 箭头）", 6000
+                "三维球显示在视口左下角。点击「编辑 PCA」后可拖动手柄", 6000
             )
             self._request_pca()
         else:
@@ -428,7 +426,7 @@ class MainWindow(QMainWindow):
     def _on_edit_pca(self) -> None:
         """编辑 PCA：打开位姿编辑会话（数值对话框 + 三维球拖拽手柄，二合一）。
 
-        非模态对话框打开期间三维球可拖拽（拖球体平移 / 拖箭头旋转），
+        非模态对话框打开期间可拖动左下角三维球（拖箭头或中心球平移、拖圆环旋转），
         数值编辑与拖拽编辑共用同一条 model_transform 落地管道；
         拖拽落地重渲染后对话框预填值实时刷新。关闭对话框 / Esc 退出会话。
         """
@@ -453,7 +451,7 @@ class MainWindow(QMainWindow):
         self._viewport.set_pose_edit_active(True)
         dialog.show()
         self.statusBar().showMessage(
-            "位姿编辑中：拖动三维球球体平移 / 拖动箭头旋转，或在对话框中数值编辑；Esc 退出",
+            "位姿编辑中：拖动左下角的箭头或中心球平移，拖动圆环旋转。也可在对话框中输入数值",
             8000,
         )
 
@@ -538,7 +536,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
 
     def _on_import_stl(self) -> None:
-        """导入 STL 模型文件（经交互层 FileHandler 进入业务层）。"""
+        """导入 STL 模型文件（经工作台命令进入业务层）。"""
         paths = self._file_dialog.get_open_paths(kind="stl", title="导入 STL 模型（可多选）")
         if not paths:
             return
@@ -595,7 +593,7 @@ class MainWindow(QMainWindow):
             import pyvista as pv
             import trimesh
 
-            mesh = result.mesh
+            mesh = result.viewport_mesh if result.viewport_mesh is not None else result.mesh
             if isinstance(mesh, trimesh.Trimesh):
                 mesh = pv.PolyData.from_regular_faces(mesh.vertices, mesh.faces)
             elif not isinstance(mesh, pv.DataSet):
@@ -610,6 +608,13 @@ class MainWindow(QMainWindow):
             if not result.restoring_pose or result.block == self._current_block:
                 self._set_selection(result.source, result.block)
             self._viewport.render()
+            if self._log_service is not None:
+                self._log_service.info(
+                    "model_viewport_ready", block=result.block, version=result.version,
+                    rendered_cells=mesh.n_cells, simplified=result.viewport_mesh is not None,
+                )
+            if result.viewport_mesh is not None:
+                self.statusBar().showMessage(f"简化视图 · {mesh.n_cells:,} / {len(result.mesh.faces):,} 面", 5000)
         except Exception as exc:
             self._log_exception("渲染成果失败", exc)
             self.statusBar().showMessage(f"渲染成果失败: {exc}", 5000)
