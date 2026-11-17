@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from typing import Any
 
 from .allocator.allocator import Allocator
@@ -57,6 +58,16 @@ class DynamicMemoryManager:
         """获取动态内存块。"""
         with self._lock:
             return self._blocks.get(name)
+
+    @contextmanager
+    def guard_block_version(self, name: str, block: Any, version: int):
+        """Keep a current block and version stable across a derived-result commit."""
+        with self._lock:
+            if self._blocks.get(name) is not block:
+                yield False
+                return
+            with block.guard_version(version) as current:
+                yield current
 
     def block_names(self) -> list[str]:
         """返回全部动态内存块名称。"""

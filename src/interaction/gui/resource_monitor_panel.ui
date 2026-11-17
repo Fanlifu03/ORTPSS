@@ -17,7 +17,7 @@
    <item>
     <widget class="QLabel" name="titleLabel">
      <property name="text">
-      <string>资源管理器 · 动态内存监控（监控器）</string>
+      <string>诊断 · 动态内存资源</string>
      </property>
      <property name="styleSheet">
       <string>font-weight: bold;</string>
@@ -25,9 +25,16 @@
     </widget>
    </item>
    <item>
-    <widget class="QTableWidget" name="blocksTable">
+    <widget class="QLineEdit" name="resourceFilter">
+     <property name="placeholderText"><string>按文件名或内存块筛选</string></property>
+    </widget>
+   </item>
+   <item>
+    <layout class="QHBoxLayout" name="diagnosticLayout">
+     <item>
+      <widget class="QTableWidget" name="blocksTable">
      <property name="columnCount">
-      <number>3</number>
+      <number>4</number>
      </property>
      <column>
       <property name="text">
@@ -36,15 +43,24 @@
      </column>
      <column>
       <property name="text">
-       <string>状态</string>
+       <string>内存块</string>
       </property>
      </column>
      <column>
       <property name="text">
-       <string>PCA</string>
+       <string>状态</string>
       </property>
      </column>
-    </widget>
+     <column><property name="text"><string>版本</string></property></column>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPlainTextEdit" name="resourceDetails">
+       <property name="readOnly"><bool>true</bool></property>
+       <property name="placeholderText"><string>选中一行可查看内存标签和 PCA 参数</string></property>
+      </widget>
+     </item>
+    </layout>
    </item>
    <item>
     <layout class="QHBoxLayout" name="controlLayout">
@@ -86,6 +102,11 @@
        <property name="text">
         <string>等待快照…</string>
        </property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QToolButton" name="releaseResourceBtn">
+       <property name="text"><string>删除模型 / 释放资源…</string></property>
       </widget>
      </item>
     </layout>

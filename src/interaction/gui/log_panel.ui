@@ -15,6 +15,21 @@
   </property>
   <layout class="QVBoxLayout" name="panelLayout">
    <item>
+    <layout class="QHBoxLayout" name="controls">
+     <item>
+      <widget class="QLineEdit" name="logFilter">
+       <property name="placeholderText"><string>按级别、任务 ID 或关键字筛选日志</string></property>
+       <property name="clearButtonEnabled"><bool>true</bool></property>
+      </widget>
+     </item>
+     <item>
+      <widget class="QPushButton" name="clearLogBtn">
+       <property name="text"><string>清空面板</string></property>
+      </widget>
+     </item>
+    </layout>
+   </item>
+   <item>
     <widget class="QPlainTextEdit" name="logView">
      <property name="readOnly">
       <bool>true</bool>

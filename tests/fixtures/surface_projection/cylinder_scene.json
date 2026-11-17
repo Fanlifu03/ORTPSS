@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "fixture_id": "synthetic-cylinder-01",
+  "image": {
+    "image_id": "synthetic-image-cylinder-01",
+    "uri": "cylinder.png",
+    "width": 640,
+    "height": 480,
+    "pixel_origin": "top_left_pixel_center",
+    "pixel_axes": "u_right_v_down"
+  },
+  "camera": {
+    "camera_id": "synthetic-camera-cylinder-01",
+    "model": "pinhole",
+    "distortion_model": "none",
+    "K": [
+      [
+        700.0,
+        0.0,
+        320.0
+      ],
+      [
+        0.0,
+        700.0,
+        240.0
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "T_camera_from_workpiece": [
+      [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+      ],
+      [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      [
+        -1.0,
+        0.0,
+        0.0,
+        220.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "length_unit": "mm",
+    "camera_axes": "opencv"
+  },
+  "mesh": {
+    "uri": "cylinder.stl",
+    "mesh_id": "cylinder-01",
+    "mesh_revision": 1,
+    "length_unit": "mm",
+    "matching": {
+      "geometry": "radius 60 mm, height 120 mm, 48 sections"
+    }
+  },
+  "annotations": [
+    {
+      "id": "side-center",
+      "kind": "point",
+      "pixel": [
+        320.0,
+        240.0
+      ]
+    },
+    {
+      "id": "side-upper",
+      "kind": "point",
+      "pixel": [
+        429.375,
+        240.0
+      ]
+    },
+    {
+      "id": "side-lower",
+      "kind": "point",
+      "pixel": [
+        210.625,
+        240.0
+      ]
+    },
+    {
+      "id": "arc",
+      "kind": "contour",
+      "closed": false,
+      "rings": [
+        {
+          "id": "side-arc",
+          "role": "outer",
+          "pixels": [
+            [
+              320.0,
+              129.9306917622174
+            ],
+            [
+              320.0,
+              154.87936038646774
+            ],
+            [
+              320.0,
+              181.9829690913894
+            ],
+            [
+              320.0,
+              210.60069545045658
+            ],
+            [
+              320.0,
+              240.0
+            ],
+            [
+              320.0,
+              269.39930454954344
+            ],
+            [
+              320.0,
+              298.0170309086106
+            ],
+            [
+              320.0,
+              325.12063961353226
+            ],
+            [
+              320.0,
+              350.0693082377826
+            ]
+          ]
+        }
+      ]
+    }
+  ]
+}

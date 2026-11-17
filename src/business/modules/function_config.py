@@ -3,7 +3,7 @@
 功能业务模块：
 - 业务功能配置的持有与修改
 - 向模块交互传递信号 / 取消信号
-- 配置变更经模块交互下发生效
+- 配置快照经模块交互提交
 
 对应架构关系：
 - 功能设置 -> 模块交互 : 传递信号 / 取消信号
@@ -13,11 +13,12 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from typing import Any, Callable
 
 
 class FunctionConfig:
-    """功能设置：业务功能配置。"""
+    """功能设置：持有配置快照并提交变更。"""
 
     def __init__(
         self,
@@ -28,7 +29,7 @@ class FunctionConfig:
         self._lock = threading.RLock()
         self._interaction = module_interaction    # ModuleInteraction
         self._log_service = log_service
-        self._config: dict[str, Any] = dict(default_config or {})
+        self._config: dict[str, Any] = deepcopy(dict(default_config or {}))
 
     def set_module_interaction(self, module_interaction: Any) -> None:
         """设置模块交互。"""
@@ -42,24 +43,26 @@ class FunctionConfig:
     def get_config(self) -> dict:
         """返回当前配置副本。"""
         with self._lock:
-            return dict(self._config)
+            return deepcopy(self._config)
 
     def get(self, key: str, default: Any = None) -> Any:
         """读取单项配置。"""
         with self._lock:
-            return self._config.get(key, default)
+            if key not in self._config:
+                return default
+            return deepcopy(self._config[key])
 
     def set_config(self, config: dict) -> None:
-        """更新本地配置（不主动下发，需 apply 生效）。"""
+        """更新本地配置快照（不主动提交）。"""
         with self._lock:
-            self._config.update(config)
+            self._config.update(deepcopy(config))
 
     def apply(self, config: dict | None = None) -> bool:
-        """应用配置：更新本地并经模块交互下发生效。"""
+        """提交配置快照：更新本地并经模块交互下发。"""
         with self._lock:
             if config is not None:
-                self._config.update(config)
-            snapshot = dict(self._config)
+                self._config.update(deepcopy(config))
+            snapshot = deepcopy(self._config)
             interaction = self._interaction
         if interaction is None:
             return False

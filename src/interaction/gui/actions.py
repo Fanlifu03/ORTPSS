@@ -4,7 +4,9 @@ from typing import Any
 
 from PySide6.QtGui import QAction, QKeySequence
 
-from core.contracts.ui_messages import POSE_HISTORY_ACTIONS, POSE_REDO_ACTION, POSE_UNDO_ACTION
+from core.contracts.ui_messages import (
+    DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, POSE_REDO_ACTION, POSE_UNDO_ACTION,
+)
 
 
 @dataclass(frozen=True)
@@ -26,7 +28,8 @@ _ROWS = [
     ("编辑", POSE_REDO_ACTION, "重做选中模型位姿", "business"),
     ("导入", "import.workpiece", "导入 STL…", "business"),
     ("导入", "import.thickness", "导入厚度数据…", "business"),
-    ("导入", "import.defects", "导入缺陷数据…", "business"),
+    ("导入", DEFECT_IMPORT_ACTION, "导入缺陷数据…", "business"),
+    ("导入", DEFECT_PROJECT_ACTION, "缺陷贴面…", "business"),
     ("导入", "import.respray_image", "导入补喷图像…", "business"),
     ("判定", "region.evaluate_micropore", "微孔判定…", "business"),
     ("判定", "region.evaluate_thickness", "超厚判定…", "business"),
@@ -77,8 +80,11 @@ _ROWS = [
     ("帮助", "settings.preferences", "显示偏好…", "local"),
     ("帮助", "account.login", "登录…", "business"),
     ("帮助", "account.session", "会话信息…", "business"),
+    ("预览", "preview.open", "打开预览窗口", "local"),
     ("预览", "preview.sample", "载入样例场景", "local"),
     ("预览", "preview.empty", "切换空场景", "local"),
+    ("预览", "preview.data_directory", "设置测试数据目录…", "local"),
+    ("预览", "preview.close", "关闭预览", "local"),
 ]
 ACTION_SPECS = tuple(ActionSpec(action_id, text, route, menu) for menu, action_id, text, route in _ROWS)
 OLD_NAMES = {

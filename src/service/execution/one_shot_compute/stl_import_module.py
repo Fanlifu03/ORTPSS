@@ -159,6 +159,8 @@ class StlImportModule:
           读取任务，不阻塞本作业），读回后回传成果调度器
           -> 输出交互器 -> 3D 视口。
         """
+        from uuid import uuid4
+
         import trimesh
 
         from .binary_stl import load_large_binary_stl
@@ -206,9 +208,12 @@ class StlImportModule:
         source = os.path.basename(path)
         mesh.metadata["source"] = source  # 展示名；身份由 block 提供
         mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
+        mesh.metadata["source_path"] = str(Path(path).resolve())
         if block is not target:
             raise RuntimeError("模型内存块已被替换")
-        model_data = {"source": source, "pca": pca, "mesh": mesh}
+        workpiece_frame_id = str(uuid4())
+        model_data = {"source": source, "pca": pca, "mesh": mesh,
+                      "workpiece_frame_id": workpiece_frame_id}
         if viewport_mesh is not None or previous["viewport_mesh"] is not None:
             model_data["viewport_mesh"] = viewport_mesh
         version = block.set_if_version(input_version, model_data)
@@ -224,7 +229,8 @@ class StlImportModule:
                 "pca_ms": round((pca_done - parsed) * 1000, 1),
                 "preview_ms": round((preview_done - pca_done) * 1000, 1),
             })
-        result = ModelUpdated(block_name, source, version, mesh, viewport_mesh=viewport_mesh)
+        result = ModelUpdated(block_name, source, version, mesh, viewport_mesh=viewport_mesh,
+                              workpiece_frame_id=workpiece_frame_id, source_path=mesh.metadata["source_path"])
         if display is not None:
             display.dispatch_result(result)
         return mesh

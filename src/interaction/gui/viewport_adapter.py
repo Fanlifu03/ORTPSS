@@ -18,6 +18,9 @@ class ViewportAdapter:
         self.on_clear_selection = on_clear_selection
         self._actors: dict[str, Any] = {}
         self._rows: dict[str, dict] = {}
+        self._projection_actors: dict[str, str] = {}
+        self._projection_kinds: dict[str, str] = {}
+        self._projection_opacity = {"point": 1.0, "contour": 1.0}
         # The widget preserves its legacy pick path; this adapter is used by preview.
         if on_pick is not None and hasattr(viewport, "set_pick_callback"):
             viewport.set_pick_callback(self._picked)
@@ -117,6 +120,72 @@ class ViewportAdapter:
             ids.append(0)
         mesh.lines = np.asarray([len(ids), *ids], dtype=np.int64)
         return mesh
+
+    def show_projection(self, result: dict) -> bool:
+        """Replace the current point and line overlays, retaining contour gaps."""
+        import numpy as np
+        import pyvista as pv
+
+        self.clear_projection(render=False)
+        if getattr(self.viewport, "plotter", None) is None:
+            return False
+
+        def add(annotation_id, kind, geometry, **style):
+            name = f"surface_projection_{len(self._projection_actors)}"
+            actor = self.viewport.add_overlay(name, geometry, opacity=self._projection_opacity[kind], **style)
+            if actor is not None:
+                self._projection_actors[name] = annotation_id
+                self._projection_kinds[name] = kind
+
+        try:
+            for point in result["points"]:
+                if point["status"] == "hit":
+                    mesh = self._mesh({"kind": "point", "geometry": {"coordinates": point["workpiece_xyz_mm"]}})
+                    add(point["annotation_id"], "point", mesh, color="tomato", render_points_as_spheres=True, point_size=11)
+            for contour in result["contours"]:
+                points, cells = [], []
+                for ring in contour["rings"]:
+                    for segment in ring["segments"]:
+                        if segment["status"] != "valid":
+                            continue
+                        xyz = [point["workpiece_xyz_mm"] for point in segment["samples"]]
+                        if len(xyz) >= 2:
+                            cells.extend([len(xyz), *range(len(points), len(points) + len(xyz))])
+                            points.extend(xyz)
+                if cells:
+                    geometry = pv.PolyData(np.asarray(points, dtype=float))
+                    geometry.lines = np.asarray(cells, dtype=np.int64)
+                    add(contour["annotation_id"], "contour", geometry, color="gold", line_width=4)
+        except (KeyError, TypeError, RuntimeError, ValueError):
+            self.clear_projection()
+            return False
+        self.viewport.render()
+        return True
+
+    def clear_projection(self, *, render=True) -> None:
+        if not self._projection_actors:
+            return
+        for name in self._projection_actors:
+            self.viewport.remove_overlay(name)
+        self._projection_actors.clear()
+        self._projection_kinds.clear()
+        if render:
+            self.viewport.render()
+
+    def projection_annotation(self, actor_name: str) -> str | None:
+        return self._projection_actors.get(actor_name)
+
+    def set_projection_opacity(self, kind: str, opacity: float) -> None:
+        opacity = max(0.0, min(1.0, float(opacity)))
+        self._projection_opacity[kind] = opacity
+        for name, actor in getattr(self.viewport, "_overlays", {}).items():
+            if self._projection_kinds.get(name) == kind:
+                actor.GetProperty().SetOpacity(opacity)
+                if opacity == 0:
+                    actor.PickableOff()
+                else:
+                    actor.PickableOn()
+        self.viewport.render()
 
     def set_selected(self, entity_id: str | None) -> None:
         actor = self._actors.get(entity_id)

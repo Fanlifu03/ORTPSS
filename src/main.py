@@ -27,6 +27,8 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -183,11 +185,13 @@ def _register_workbench_handlers(biz: BusinessScheduler, mode: str) -> None:
     )
 
 
-def build_preview_context() -> SimpleNamespace:
+def build_preview_context(data_directory: Path | Callable[[], Path] | None = None) -> SimpleNamespace:
     """沿同一成果通路回传固定样例，不创建内存管理器、服务池或文件写入器。"""
     from business.modules.ui_preview import PreviewSceneHandler
     from core.contracts.ui_messages import PREVIEW_SCENE_ACTION
+    from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR, PreviewSceneReader
 
+    reader = PreviewSceneReader(data_directory or DEFAULT_PREVIEW_DATA_DIR)
     log_svc = LoggingService(level=INFO, console=True)
     biz = BusinessScheduler(log_service=log_svc)
     interactor = InputInteractor(sink=biz.acquisition.receive, log_service=log_svc)
@@ -195,7 +199,7 @@ def build_preview_context() -> SimpleNamespace:
     output = OutputInteractor(display=display, log_service=log_svc)
     biz.set_output_interactor(output)
     _register_workbench_handlers(biz, "preview")
-    biz.register_handler(PREVIEW_SCENE_ACTION, PreviewSceneHandler(reply_sink=biz.on_result))
+    biz.register_handler(PREVIEW_SCENE_ACTION, PreviewSceneHandler(biz.on_result, reader.read))
     return SimpleNamespace(
         log_svc=log_svc,
         svc=None,
@@ -204,6 +208,7 @@ def build_preview_context() -> SimpleNamespace:
         throttle=None,
         output=output,
         display=display,
+        preview_reader=reader,
     )
 
 
@@ -289,11 +294,13 @@ def main(argv: list[str] | None = None) -> int:
     if blas_threads is None and os.environ.get("ORTPSS_BLAS_THREADS"):
         blas_threads = _positive_int(os.environ["ORTPSS_BLAS_THREADS"])
     _configure_native_threads(cpus, workers, blas_threads)
-    app = ctx = None
+    app = ctx = preview = None
     try:
         from PySide6.QtWidgets import QApplication
 
-        from interaction.gui.main_window import MainWindow
+        from interaction.gui.preview_directory import PreviewDirectory
+        from interaction.gui.preview_window_session import PreviewWindowSession, create_workbench_window
+        from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR
 
         app = QApplication([sys.argv[0]])
         app.setApplicationName("ORTPSS")
@@ -307,15 +314,18 @@ def main(argv: list[str] | None = None) -> int:
             vtk_cpu = _vtk_cpu_backend()
         except ImportError:
             vtk_cpu = {"vtk_backend": "unavailable"}
-        ctx = build_preview_context() if args.ui_preview else build_app_context(max_workers=workers)
-        window = MainWindow(
-            log_service=ctx.log_svc,
-            business=ctx.biz,
-            input_interactor=ctx.interactor,
-            output_interactor=ctx.output,
-            display=ctx.display,
-            mode="preview" if args.ui_preview else "normal",
+        preview_directory = PreviewDirectory(DEFAULT_PREVIEW_DATA_DIR)
+        preview = PreviewWindowSession(
+            lambda: build_preview_context(lambda: preview_directory.path), preview_directory,
         )
+        if args.ui_preview:
+            window, ctx = preview.open()
+        else:
+            ctx = build_app_context(max_workers=workers)
+            window = create_workbench_window(ctx, mode="normal")
+            window.preview_requested.connect(preview.open)
+            window.workbench_closed.connect(preview.close)
+            window.show()
         ctx.log_svc.info(
             "runtime_parallelism", logical_cpus=cpus, service_workers=0 if args.ui_preview else workers,
             openblas_budget=os.environ["OPENBLAS_NUM_THREADS"],
@@ -324,7 +334,6 @@ def main(argv: list[str] | None = None) -> int:
             omp_budget=os.environ["OMP_NUM_THREADS"],
             vtk_smp_max_threads=os.environ["VTK_SMP_MAX_THREADS"], **vtk_cpu,
         )
-        window.show()
         ctx.log_svc.info(
             "app_started",
             window="MainWindow",
@@ -356,7 +365,9 @@ def main(argv: list[str] | None = None) -> int:
             print("警告: 无法弹出错误对话框", file=sys.stderr)
         return 1
     finally:
-        if ctx is not None:
+        if preview is not None:
+            preview.close()
+        if ctx is not None and not args.ui_preview:
             ctx.display.set_sink(None)
             if ctx.throttle is not None:
                 ctx.throttle.stop()

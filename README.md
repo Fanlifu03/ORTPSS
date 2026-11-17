@@ -84,7 +84,7 @@ conda activate robot_sim
 python src/main.py
 ```
 
-使用固定样例检查 GUI 工作台时，从仓库目录运行 `python src/main.py --ui-preview`。预览菜单可在样例和空场景间切换。首批进度、验证环境和测试见[首批验收记录](docs/gui-qa/首批验收.md)。
+正常启动后，点「预览 → 打开预览窗口」。预览窗口会自动读取测试集中的 `ORTPSS-PREVIEW-001.json`，显示工件、缺陷、修复区域、路径点和图层。可在预览窗口点「预览 → 设置测试数据目录…」更换目录并立即重载，也可在样例和空场景间切换。`python src/main.py --ui-preview` 可直接打开同一预览。文件位置和目录设置见[功能回归测试说明](tests/README.md#从-gui-打开预览)。
 
 正常启动会按操作系统分配给进程的逻辑 CPU 数自动配置服务池。选择多个 STL 时，不同模型的解析和 PCA 可以并行执行。日志中的 `runtime_parallelism` 显示线程配置，`render_backend` 显示实际 OpenGL 渲染器。`--workers` 和 `--blas-threads` 可用于指定线程预算做对照测试。
 
@@ -170,15 +170,7 @@ conda env remove -n robot_sim
 
 任务事件沿用 UI 请求的 `request_id`、`project_id`、`ui_generation` 和 `input_version`。资源快照的 `revision` 在任务受理、任务进度/完成和资源变更时递增；每行提供 `busy`、`can_undo`、`can_redo` 与块 `version`，供 GUI 丢弃旧快照并刷新动作状态。计算任务使用计算线程池，读取、写入和释放使用独立控制线程池，避免长计算阻塞短控制请求。
 
-运行服务层回归测试：
-
-```powershell
-python -m pip install pytest==9.2.0 numpy==2.4.6 trimesh==5.2.0 PySide6-Essentials==6.8.3
-python -m pytest tests/test_task_lifecycle.py tests/test_parallel_runtime.py
-python -m pytest tests
-```
-
-上述版本是在 Python 3.11 Windows 隔离环境中验证的测试依赖。完整应用仍使用环境依赖表中的 PySide6、PyVista、PyVistaQt、NumPy、SciPy 与 trimesh。不要从仓库根目录直接运行无参数 `pytest`：历史性能结果目录包含 vendored `colorama/tests`，会与环境中同名包测试冲突；`python -m pytest tests` 是项目测试套件入口。冲突探查报告记录的是修复前的静态基线；上述任务生命周期、上下文和资源快照契约描述修复后的实现。
+在应用环境中运行 `python -m pytest tests`。固定 ID 样例、自定义数据目录、分图层测试及原生窗口复测命令见[功能回归测试说明](tests/README.md)。
 
 ### 本轮 GUI 验收边界
 

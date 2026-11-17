@@ -149,7 +149,7 @@ def test_stale_preview_reply_cannot_restore_previous_scene(monkeypatch):
     try:
         controller.load_preview("sample")
         controller.load_preview("empty")
-        handler = PreviewSceneHandler(ctx.biz.on_result)
+        handler = PreviewSceneHandler(ctx.biz.on_result, ctx.preview_reader.read)
         assert handler(captured[1])
         assert handler(captured[0])
         assert controller.state.generation == 2

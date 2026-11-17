@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.contracts.ui_messages import POSE_HISTORY_ACTIONS, TaskEvent
+from core.contracts.ui_messages import DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
 from core.contracts.model_messages import ModelUpdated, PcaUpdated
 
 from .actions import ACTION_SPECS, MENU_OBJECT_NAMES, build_action_registry
@@ -63,6 +63,9 @@ class MainWindow(QMainWindow):
 
     # 成果显示信号（跨线程安全：显示回调可能来自线程处理器）
     _display_signal = Signal(object)
+    preview_requested = Signal()
+    preview_data_directory_requested = Signal()
+    workbench_closed = Signal()
 
     def __init__(
         self,
@@ -200,8 +203,6 @@ class MainWindow(QMainWindow):
             self._viewport_container.layout().insertWidget(0, badge)
         mode_label = "界面预览 / 样例数据" if self._mode == "preview" else "普通模式"
         self.statusBar().addPermanentWidget(QLabel(mode_label, self))
-        if self._mode == "normal":
-            self.statusBar().addPermanentWidget(QLabel("新增业务功能待接入", self))
         self._controller = WorkbenchController(
             self, self._ii, self._viewport, mode=self._mode, tree=panels.project_tree,
             properties=panels.properties, layers=panels.layers, path_points=panels.path_points,
@@ -250,7 +251,13 @@ class MainWindow(QMainWindow):
                     action.setEnabled(False)
                     action.setStatusTip("界面预览不使用真实 STL、PCA 或资源监控")
                 continue
-            if action_id in self._workbench_docks:
+            if action_id == "preview.open":
+                action.triggered.connect(lambda _checked=False: self.preview_requested.emit())
+            elif action_id == "preview.data_directory":
+                action.triggered.connect(lambda _checked=False: self.preview_data_directory_requested.emit())
+            elif action_id == "preview.close":
+                action.triggered.connect(self.close)
+            elif action_id in self._workbench_docks:
                 self._connect_dock_toggle(action, self._workbench_docks[action_id])
             elif action_id == "view.reset_layout":
                 action.triggered.connect(lambda: self.restoreState(self._default_layout, 1))
@@ -260,10 +267,12 @@ class MainWindow(QMainWindow):
                 action.triggered.connect(
                     lambda _checked=False, aid=action_id, text=spec.text: self._controller.dispatch(aid, text)
                 )
-            if action_id.startswith("preview."):
+            if action_id in {"preview.sample", "preview.empty", "preview.close", "preview.data_directory"}:
                 action.setVisible(self._mode == "preview")
+            elif action_id == "preview.open":
+                action.setVisible(self._mode == "normal")
         if menus["预览"] is not None:
-            menus["预览"].menuAction().setVisible(self._mode == "preview")
+            menus["预览"].menuAction().setVisible(True)
 
     @staticmethod
     def _connect_dock_toggle(action: QAction, dock: QDockWidget) -> None:
@@ -292,10 +301,17 @@ class MainWindow(QMainWindow):
         self._settings.setValue("layout", self.saveState(1))
         self._log_panel.detach()
         self._resource_panel.stop()
+        self._controller.close_projection()
         if self._pose_dialog is not None:
             self._pose_dialog.close()
         self._viewport.close()
         super().closeEvent(event)
+        if event.isAccepted():
+            self.workbench_closed.emit()
+
+    def reload_preview(self) -> None:
+        """Reload the sample scene in a preview workbench."""
+        self._controller.load_preview("sample")
 
     # ------------------------------------------------------------------
     # 资源监控面板（视图菜单勾选显示；快照经成果通路回传后转发）
@@ -311,6 +327,8 @@ class MainWindow(QMainWindow):
         actions = self._action_registry.actions
         actions["task.cancel"].setEnabled(self._controller.can_cancel_task())
         actions["resource.release"].setEnabled(self._controller.can_release_resource())
+        for action in (DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION):
+            actions[action].setEnabled(self._controller.projection_available(action))
         self._sync_pose_actions()
 
     def _sync_pose_actions(self) -> None:
@@ -353,6 +371,8 @@ class MainWindow(QMainWindow):
 
     def _on_model_picked(self, source: str, block: str | None = None) -> None:
         """3D 视口拾取模型：统一选中入口（面板行同步 + 包围盒 + 三维球跟随）。"""
+        if block is None and self._controller.select_projection_annotation(source):
+            return
         self._set_selection(source, block)
         self.statusBar().showMessage(f"已选中模型: {source}", 2000)
 
@@ -605,6 +625,10 @@ class MainWindow(QMainWindow):
             )
             self._model_versions[result.block] = result.version
             self._controller.record_live_model(result.source, result.block)
+            if result.workpiece_frame_id is not None:
+                self._controller.record_projection_target(
+                    result.block, result.source, result.version, result.workpiece_frame_id, result.source_path,
+                )
             if not result.restoring_pose or result.block == self._current_block:
                 self._set_selection(result.source, result.block)
             self._viewport.render()

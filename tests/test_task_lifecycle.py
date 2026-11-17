@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from core.external_dynamic_memory_manager.external_dynamic_memory_manager import ExternalDynamicMemoryManager
 from service.service_manager import ServiceManager
+from service.task_registry import TaskSpec
 from service.execution.thread_processor import ThreadProcessor
 
 
@@ -81,23 +82,21 @@ def test_short_task_future_failure_is_visible_to_error_callback():
 
 
 def test_busy_long_task_is_rejected_without_task_event():
-    service = ServiceManager(max_workers=1)
+    active = Future()
+    service = ServiceManager(max_workers=1, handler_overrides={"model_transform": lambda *a, **k: active})
     events = []
     service.set_task_event_callback(events.append)
-    active = Future()
     service._tasks["busy"] = {"kind": "model_transform", "status": "running", "block_name": "b"}
-    service._handlers = lambda: {"model_transform": lambda *a, **k: active}
     assert not service.receive_signal("rejected", "model_transform", block_name="b", matrix=[1] * 16)
     assert service.task_status("rejected") is None
     assert events == []
 
 
 def test_task_event_preserves_ui_request_identity():
-    service = ServiceManager(max_workers=1)
+    future = Future()
+    service = ServiceManager(max_workers=1, handler_overrides={"compute": lambda *a, **k: future})
     events = []
     service.set_task_event_callback(events.append)
-    future = Future()
-    service._handlers = lambda: {"compute": lambda *a, **k: future}
     assert service.receive_signal(
         "task-x", "compute", fn=lambda: None,
         request_context={"request_id": "req-x", "project_id": "proj", "ui_generation": 7, "input_version": 9},
@@ -108,6 +107,46 @@ def test_task_event_preserves_ui_request_identity():
     assert events[0].input_version == 9
     future.set_result(None)
     assert events[-1].status == "succeeded"
+
+
+def test_task_spec_extension_runs_through_long_task_lifecycle_and_cancel():
+    events = []
+    future = Future()
+
+    owner = {}
+
+    def run_extension(task_id, **params):
+        owner["service"]._report_long_task_progress(task_id, 0.25)
+        return future
+
+    service = ServiceManager(max_workers=1, task_specs={
+        "extension.long": TaskSpec(run_extension, execution_mode="long", action_id="extension.long.run"),
+    })
+    owner["service"] = service
+    service.set_task_event_callback(events.append)
+    try:
+        assert service.receive_signal("extension-task", "extension.long")
+        assert [event.status for event in events] == ["queued", "running"]
+        assert all(event.diagnostics["action_id"] == "extension.long.run" for event in events)
+        assert service.cancel_signal("extension-task")
+        assert any(event.status == "cancelling" for event in events)
+        assert events[-2].diagnostics["action_id"] == "extension.long.run"
+        assert service.task_status("extension-task")["status"] == "cancelled"
+        assert events[-1].status == "cancelled"
+    finally:
+        service.stop()
+
+
+def test_default_task_registry_has_all_current_kinds():
+    service = ServiceManager()
+    expected = {
+        "compute", "stl_import", "simulation_start", "simulation_stop", "simulation_step",
+        "comm_send", "allocate", "read", "write", "display", "resource_monitor",
+        "resource_release", "model_transform", "surface_projection", "model.pose.undo",
+        "model.pose.redo", "config_apply",
+    }
+    assert set(service._task_specs()) == expected
+    assert len(expected) == 17
 
 
 def test_service_terminal_cache_is_bounded_and_keeps_active_tasks():

@@ -361,3 +361,41 @@ def test_pose_history_bookkeeping_failure_keeps_data_success_and_logs(tmp_path, 
     assert not np.allclose(block.get("mesh").vertices, before_vertices)
     assert module.history_flags(block.name)["can_undo"] is False
     assert any(item["event"] == "pose_history_record_failed" for item in logs)
+
+def test_builtin_container_values_are_isolated_across_writes_and_reads():
+    import numpy as np
+    block = DynamicMemoryBlock("container-ownership")
+    mesh = object()
+    source = {"items": [{"value": 1}], "mesh": mesh, "array": np.arange(3)}
+    block.set("payload", source)
+    committed_version = block.version
+    source["items"][0]["value"] = 99
+    assert block.get("payload")["items"][0]["value"] == 1
+
+    read = block.get("payload")
+    read["items"][0]["value"] = 2
+    version, snap = block.snapshot(("payload",))
+    assert snap["payload"]["items"][0]["value"] == 1
+    snap["payload"]["items"][0]["value"] = 3
+    metadata = block.snapshot_metadata(("payload",))
+    assert metadata["values"]["payload"]["items"][0]["value"] == 1
+    metadata["values"]["payload"]["items"][0]["value"] = 4
+    assert block.get("payload")["items"][0]["value"] == 1
+    value = block.get("payload")
+    assert value["mesh"] is mesh
+    assert value["array"] is source["array"]
+    assert block.version == committed_version
+
+
+def test_compare_and_set_clones_nested_containers_and_preserves_opaque_identity():
+    import numpy as np
+    block = DynamicMemoryBlock("cas-container")
+    opaque = np.arange(4)
+    block.set("versioned", {"nested": [0], "opaque": opaque})
+    version = block.version
+    replacement = {"nested": [1], "opaque": opaque}
+    assert block.set_if_version(version, {"versioned": replacement}) == version + 1
+    replacement["nested"][0] = 9
+    assert block.get("versioned")["nested"] == [1]
+    assert block.get("versioned")["opaque"] is opaque
+    assert block.set_if_version(version, {"versioned": {"nested": [2]}}) is None

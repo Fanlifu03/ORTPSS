@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.geometry.pca_transform import pca_to_transform as pca_to_transform
+
 
 # Above this size, avoid materializing both a full float64 vertex array and its
 # centered copy.
@@ -57,55 +59,4 @@ def compute_pca(mesh: Any) -> dict | None:
             "values": values[order].tolist(),
         }
     except Exception:  # noqa: BLE001 — 退化网格 / 数值异常
-        return None
-
-
-def pca_to_transform(current: dict, target: dict) -> list[float] | None:
-    """由当前与目标 PCA 推导模型位姿变换矩阵（行主序 4x4，16 元素列表）。
-
-    线性部分 L = A'·diag(σ)·A^T（A / A' 分别为当前 / 目标主轴基，正交归一，
-    σi = sqrt(v'i / vi)——改 values 即沿主轴缩放，未改时 σ=1 纯旋转）；
-    平移 t = c' - L·c。
-    current 缺失（None / 无 axes）时取 L = I（仅平移到目标质心）。
-    校验失败（轴不正交、σ 非正、元素非有限）返回 None。
-    """
-    try:
-        import numpy as np
-
-        target_center = np.asarray(target.get("center"), dtype=np.float64)
-        target_axes = np.asarray(target.get("axes"), dtype=np.float64)
-        target_values = np.asarray(target.get("values"), dtype=np.float64)
-        if target_center.shape != (3,) or target_axes.shape != (3, 3):
-            return None
-
-        current_axes = current.get("axes") if isinstance(current, dict) else None
-        current_center = current.get("center") if isinstance(current, dict) else None
-        c = (
-            np.asarray(current_center, dtype=np.float64)
-            if current_center is not None
-            else np.zeros(3)
-        )
-        if current_axes is not None:
-            A = np.asarray(current_axes, dtype=np.float64)
-        else:
-            A = np.eye(3)
-
-        sigma = np.ones(3)
-        current_values = current.get("values") if isinstance(current, dict) else None
-        if current_values is not None and len(current_values) == 3:
-            for i, (tv, cv) in enumerate(zip(target_values, current_values)):
-                sigma[i] = float(np.sqrt(tv / cv)) if cv > 0 else 1.0
-        else:
-            for i, tv in enumerate(target_values):
-                sigma[i] = float(np.sqrt(tv)) if tv > 0 else 1.0
-
-        L = target_axes.T @ np.diag(sigma) @ A
-        t = target_center - L @ c
-        T = np.eye(4)
-        T[:3, :3] = L
-        T[:3, 3] = t
-        if not np.isfinite(T).all():
-            return None
-        return [float(v) for v in T.ravel()]
-    except Exception:  # noqa: BLE001 — 形状 / 数值异常
         return None

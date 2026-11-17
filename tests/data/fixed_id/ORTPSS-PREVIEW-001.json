@@ -1,0 +1,314 @@
+{
+  "scene_id": "sample",
+  "project_id": "project.sample",
+  "entities": [
+    {
+      "entity_id": "workpiece.sample",
+      "kind": "mesh",
+      "name": "样例工件",
+      "parent_id": null,
+      "layer_id": "layer.base",
+      "source": "sample",
+      "properties": {
+        "坐标系": "工件",
+        "单位": "mm"
+      },
+      "geometry": {
+        "bounds": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            100,
+            60,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "entity_id": "defect.pore.001",
+      "kind": "point",
+      "name": "微孔",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.coat",
+      "source": "sample",
+      "properties": {
+        "缺陷编号": "MP-01"
+      },
+      "geometry": {
+        "coordinates": [
+          25,
+          20,
+          20.3
+        ]
+      }
+    },
+    {
+      "entity_id": "defect.pore.002",
+      "kind": "point",
+      "name": "微孔",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.coat",
+      "source": "sample",
+      "properties": {
+        "缺陷编号": "MP-02"
+      },
+      "geometry": {
+        "coordinates": [
+          31,
+          26,
+          20.3
+        ]
+      }
+    },
+    {
+      "entity_id": "defect.surface.001",
+      "kind": "region",
+      "name": "表面缺陷",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.coat",
+      "source": "sample",
+      "properties": {
+        "缺陷编号": "SD-01"
+      },
+      "geometry": {
+        "points": [
+          [
+            40,
+            10,
+            20.3
+          ],
+          [
+            52,
+            10,
+            20.3
+          ],
+          [
+            52,
+            20,
+            20.3
+          ],
+          [
+            40,
+            20,
+            20.3
+          ]
+        ]
+      }
+    },
+    {
+      "entity_id": "repair.sample",
+      "kind": "region",
+      "name": "修复区域（含孔洞）",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.coat",
+      "source": "sample",
+      "properties": {
+        "孔洞": 1,
+        "坐标系": "工件",
+        "单位": "mm"
+      },
+      "geometry": {
+        "points": [
+          [
+            60,
+            10,
+            20.3
+          ],
+          [
+            85,
+            10,
+            20.3
+          ],
+          [
+            85,
+            35,
+            20.3
+          ],
+          [
+            60,
+            35,
+            20.3
+          ]
+        ],
+        "holes": [
+          [
+            [
+              68,
+              18,
+              20.3
+            ],
+            [
+              74,
+              18,
+              20.3
+            ],
+            [
+              74,
+              24,
+              20.3
+            ],
+            [
+              68,
+              24,
+              20.3
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "entity_id": "block.1",
+      "kind": "line",
+      "name": "路径块 1",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.path",
+      "source": "sample",
+      "properties": {
+        "段类型": "喷涂"
+      },
+      "geometry": {
+        "points": [
+          [
+            10,
+            30,
+            20.3
+          ],
+          [
+            10,
+            45,
+            20.3
+          ]
+        ]
+      }
+    },
+    {
+      "entity_id": "block.2",
+      "kind": "line",
+      "name": "路径块 2",
+      "parent_id": "workpiece.sample",
+      "layer_id": "layer.path",
+      "source": "sample",
+      "properties": {
+        "段类型": "移动"
+      },
+      "geometry": {
+        "points": [
+          [
+            65,
+            42,
+            20.3
+          ],
+          [
+            90,
+            42,
+            20.3
+          ]
+        ]
+      }
+    }
+  ],
+  "layers": [
+    {
+      "layer_id": "layer.base",
+      "name": "基材",
+      "visible": true,
+      "opacity": 1.0,
+      "source": "sample"
+    },
+    {
+      "layer_id": "layer.coat",
+      "name": "涂层 A",
+      "visible": true,
+      "opacity": 0.85,
+      "source": "sample"
+    },
+    {
+      "layer_id": "layer.path",
+      "name": "路径",
+      "visible": true,
+      "opacity": 1.0,
+      "source": "sample"
+    }
+  ],
+  "points": [
+    {
+      "point_id": "p.001",
+      "index": 1,
+      "block_id": "block.1",
+      "xyz": [
+        10,
+        30,
+        20.3
+      ],
+      "frame": "工件",
+      "unit": "mm",
+      "segment_type": "喷涂"
+    },
+    {
+      "point_id": "p.002",
+      "index": 2,
+      "block_id": "block.1",
+      "xyz": [
+        10,
+        45,
+        20.3
+      ],
+      "frame": "工件",
+      "unit": "mm",
+      "segment_type": "喷涂"
+    },
+    {
+      "point_id": "p.003",
+      "index": 3,
+      "block_id": "block.2",
+      "xyz": [
+        65,
+        42,
+        20.3
+      ],
+      "frame": "工件",
+      "unit": "mm",
+      "segment_type": "移动"
+    },
+    {
+      "point_id": "p.004",
+      "index": 4,
+      "block_id": "block.2",
+      "xyz": [
+        90,
+        42,
+        20.3
+      ],
+      "frame": "工件",
+      "unit": "mm",
+      "segment_type": "移动"
+    }
+  ],
+  "tasks": [
+    {
+      "task_id": "task.sample.failed",
+      "action_id": "plan.surface_defect",
+      "message": "缺少修复区域参数",
+      "status": "failed",
+      "source": "sample"
+    },
+    {
+      "task_id": "task.sample.cancelled",
+      "action_id": "path.offset",
+      "message": "已收到样例取消终态",
+      "status": "cancelled",
+      "source": "sample"
+    },
+    {
+      "task_id": "task.sample.stale",
+      "action_id": "export.execute",
+      "message": "方案版本早于当前样例",
+      "status": "stale",
+      "source": "sample"
+    }
+  ]
+}

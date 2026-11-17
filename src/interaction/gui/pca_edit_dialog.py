@@ -1,7 +1,7 @@
 """PCA 编辑对话框 (PcaEditDialog)。
 
 交互层 GUI 组件：数值化编辑选中模型的 PCA（质心 / 主轴旋转 / 主轴缩放），
-确认后由 pca_lib.pca_to_transform 推导 4x4 位姿变换矩阵，经
+确认后由 core.geometry.pca_transform.pca_to_transform 推导 4x4 位姿变换矩阵，经
 model_transform 信号（交互层 -> 业务层 -> 服务层）写回动态内存。
 
 - 界面布局来自同目录 `pca_edit_dialog.ui`（运行时经 QUiLoader 加载，
@@ -134,8 +134,8 @@ class PcaEditDialog(QDialog):
             return None
 
     def transform(self) -> list[float] | None:
-        """由编辑值推导 4x4 位姿矩阵（pca_lib.pca_to_transform 纯函数）。"""
-        from service.execution.one_shot_compute.pca_lib import (
+        """由编辑值推导 4x4 位姿矩阵（core.geometry.pca_transform.pca_to_transform 纯函数）。"""
+        from core.geometry.pca_transform import (
             pca_to_transform,
         )
 

@@ -1,0 +1,43 @@
+{
+  "fixture_id": "synthetic-cylinder-01",
+  "analytic_surface": "x^2+y^2=3600, -60<=z<=60",
+  "method": "authored analytic cylinder points projected by independent forward pinhole equations",
+  "points": [
+    {
+      "annotation_id": "side-center",
+      "pixel": [
+        320.0,
+        240.0
+      ],
+      "xyz_mm": [
+        60.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "annotation_id": "side-upper",
+      "pixel": [
+        429.375,
+        240.0
+      ],
+      "xyz_mm": [
+        60.0,
+        0.0,
+        25.0
+      ]
+    },
+    {
+      "annotation_id": "side-lower",
+      "pixel": [
+        210.625,
+        240.0
+      ],
+      "xyz_mm": [
+        60.0,
+        0.0,
+        -25.0
+      ]
+    }
+  ]
+}

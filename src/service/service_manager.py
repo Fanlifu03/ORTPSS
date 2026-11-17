@@ -22,15 +22,15 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from collections.abc import Callable
 from concurrent.futures import CancelledError, Future
 from typing import Any
 
-from core.contracts.ui_messages import (
-    POSE_HISTORY_ACTIONS, POSE_REDO_ACTION, POSE_UNDO_ACTION, ResourceSnapshot, TaskEvent,
-)
-from core.contracts.model_messages import PcaUpdated
+from core.contracts.ui_messages import ResourceSnapshot, TaskEvent
+from core.contracts.model_messages import PcaUpdated, SurfaceProjectionUpdated
 
+from .task_registry import TaskSpec, build_task_specs
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
 from .execution.one_shot_compute.model_transform_module import ModelTransformModule
@@ -42,16 +42,13 @@ from .memory_access.memory_read_module import MemoryReadModule
 from .memory_access.memory_write_module import MemoryWriteModule
 from .memory_access.resource_manager import ResourceManager
 
-_LONG_TASK_ACTIONS = {
-    "compute": "compute",
-    "stl_import": "import.workpiece",
-    "model_transform": "model.transform",
-    POSE_UNDO_ACTION: POSE_UNDO_ACTION,
-    POSE_REDO_ACTION: POSE_REDO_ACTION,
-}
-_POSE_STATE_TASKS = {"stl_import", "model_transform", *POSE_HISTORY_ACTIONS}
 _ACTIVE = {"queued", "running", "cancelling"}
 _TERMINAL_TASK_LIMIT = 256
+
+
+class StaleProjectionMesh(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__("工件实例或网格版本已变化。请为当前网格载入匹配的照片和相机配置。")
 
 
 class ServiceManager:
@@ -62,11 +59,17 @@ class ServiceManager:
         memory_manager: Any | None = None,
         log_service: Callable[[dict], None] | None = None,
         max_workers: int | None = None,
+        handler_overrides: dict[str, Callable[..., Any]] | None = None,
+        task_specs: dict[str, TaskSpec] | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._memory_manager = memory_manager     # 核心区 MemoryManager
         self._requester = "service_manager"       # 服务层请求者标识
         self._log_service = log_service
+        # Copy registrations per instance so callers can replace handlers without
+        # mutating shared defaults or another ServiceManager's routing table.
+        self._handler_overrides = dict(handler_overrides or {})
+        self._task_spec_overrides = dict(task_specs or {})
 
         dyn_mgr = memory_manager.dynamic_memory if memory_manager is not None else None
 
@@ -135,7 +138,7 @@ class ServiceManager:
         self._task_sequence = 0
         self._resource_revision = 0
         self._releasing: set[str] = set()
-        self._applied_config: dict[str, Any] = {}   # 已生效配置（配置下发）
+        self._submitted_config: dict[str, Any] = {}
         # 进度 / 错误回传（-> 业务层）
         self._progress_callbacks: list[Callable[[str, float], None]] = []
         self._error_callbacks: list[Callable[[str, BaseException], None]] = []
@@ -143,6 +146,7 @@ class ServiceManager:
         # 外部动态内存管理器 -> 服务管理器（返回任务管理情况）
         if memory_manager is not None and memory_manager.external is not None:
             memory_manager.external.set_result_callback(self._on_external_result)
+        self._task_registry = build_task_specs(self, self._handler_overrides, self._task_spec_overrides)
 
     # ------------------------------------------------------------------
     # 子模块访问
@@ -234,33 +238,19 @@ class ServiceManager:
     def receive_signal(self, task_id: str, kind: str, **params: Any) -> bool:
         """接收业务层信号，按类型调度到对应模块。
 
-        支持的任务类型（kind）：
-        - "compute"           : 一次性计算（params: fn, args, kwargs）
-        - "stl_import"        : 导入 STL（params: path, block_name）
-        - "simulation_start"  : 启动周期仿真（params: interval, step_fn）
-        - "simulation_stop"   : 停止周期仿真
-        - "simulation_step"   : 手动步进一步
-        - "comm_send"         : 发送外部数据（params: data）
-        - "allocate"          : 分配动态内存块（params: block_name）
-        - "read"              : 读取动态内存（params: block_name, path, default, callback）
-        - "write"             : 写入动态内存（params: block_name, path, value）
-        - "display"           : 显示取数（params: block_name, path, default）
-        - "resource_monitor"  : 资源监控快照（无参数；快照沿成果通路回传 GUI 面板）
-        - "model_transform"   : 模型位姿变换（params: block_name, matrix——16 元素 4x4 行主序）
-        - "config_apply"      : 配置下发生效（params: config）
-
-        - "resource_release" : 经核心层释放动态内存块并回传结果
+        Accepted task kinds are defined by the injected task registry.
         """
         request_context = params.pop("request_context", None)
         if not self.scheduled:
             return False
-        handler = self._handlers().get(kind)
-        if handler is None:
+        spec = self._task_specs().get(kind)
+        if spec is None:
             self._report_error(task_id, ValueError(f"unknown signal kind: {kind!r}"))
             return False
-        if kind in _LONG_TASK_ACTIONS:
+        handler = spec.handler
+        if spec.execution_mode == "long":
             return self._submit_long_task(task_id, kind, handler, params, request_context)
-        if kind in {"resource_monitor", "resource_release"}:
+        if spec.execution_mode == "direct":
             try:
                 handler(task_id, **params)
                 return True
@@ -270,7 +260,7 @@ class ServiceManager:
         with self._lock:
             if self._tasks.get(task_id, {}).get("status") in _ACTIVE:
                 return False
-            block = params.get("block_name", "default") if kind in {"allocate", "write"} else None
+            block = spec.resolve_block(params) if spec.block_policy != "none" else None
             if block and self._block_busy(block):
                 return False
             self._tasks[task_id] = {
@@ -316,7 +306,7 @@ class ServiceManager:
         if error is not None:
             self._notify_error(task_id, error)
         self._prune_tasks()
-        if task["kind"] == "write":
+        if self._task_specs().get(task["kind"], TaskSpec(lambda: None)).monitor_after:
             self._handle_resource_monitor(task_id)
 
     def cancel_signal(self, task_id: str) -> bool:
@@ -324,7 +314,7 @@ class ServiceManager:
         with self._lock:
             task = self._tasks.get(task_id)
             if (
-                not task or task["kind"] not in _LONG_TASK_ACTIONS
+                not task or self._task_specs().get(task["kind"], TaskSpec(lambda: None)).execution_mode != "long"
                 or task["status"] not in {"queued", "running"} or task.get("committing")
             ):
                 return False
@@ -358,10 +348,11 @@ class ServiceManager:
             self._task_sequence, task["status"],
             progress=task.get("progress"),
             diagnostics={
-                "action_id": _LONG_TASK_ACTIONS[task["kind"]],
+                "action_id": self._task_specs()[task["kind"]].action_id,
                 "message": task.get("message", ""),
                 "block": task.get("block_name"),
                 "cancellable": task["status"] in {"queued", "running"} and not task.get("committing"),
+                **({"reason_code": task["reason_code"]} if "reason_code" in task else {}),
                 **task.get("pose_history", {}),
             },
         )
@@ -380,11 +371,8 @@ class ServiceManager:
         with self._lock:
             if self._tasks.get(task_id, {}).get("status") in _ACTIVE:
                 return False
-            block_name = params.get("block_name")
-            if kind == "stl_import" and not block_name and params.get("path"):
-                block_name = block_name_for(params["path"])
-            if kind in ("model_transform", *POSE_HISTORY_ACTIONS) and not block_name:
-                block_name = "stl_models"
+            spec = self._task_specs()[kind]
+            block_name = spec.resolve_block(params)
             busy = bool(block_name and self._block_busy(block_name))
             if busy:
                 return False
@@ -460,10 +448,15 @@ class ServiceManager:
             self._cancel_flags.discard(task_id)
             task["status"] = status
             self._resource_revision += 1
+            task_spec = self._task_specs().get(task["kind"])
+            if task_spec is not None and task_spec.clear_params:
+                task["params"] = {}
             if error is not None and not cancelled:
                 task["message"] = str(error)
                 task["error"] = str(error)
-            if task["kind"] in _POSE_STATE_TASKS and task.get("block_name"):
+                if isinstance(error, StaleProjectionMesh):
+                    task["reason_code"] = "stale_mesh"
+            if task_spec is not None and task_spec.pose_state and task.get("block_name"):
                 task["pose_history"] = self._model_transform.history_flags(task["block_name"])
             event = self._task_snapshot(task_id, task)
         if status == "failed":
@@ -482,25 +475,12 @@ class ServiceManager:
     # 信号分发（服务管理器 -> 内存访问模块 / 执行模块）
     # ------------------------------------------------------------------
 
+    def _task_specs(self) -> dict[str, TaskSpec]:
+        return self._task_registry
+
     def _handlers(self) -> dict[str, Callable[..., None]]:
-        return {
-            "compute": self._handle_compute,
-            "stl_import": self._handle_stl_import,
-            "simulation_start": self._handle_simulation_start,
-            "simulation_stop": self._handle_simulation_stop,
-            "simulation_step": self._handle_simulation_step,
-            "comm_send": self._handle_comm_send,
-            "allocate": self._handle_allocate,
-            "read": self._handle_read,
-            "write": self._handle_write,
-            "display": self._handle_display,
-            "resource_monitor": self._handle_resource_monitor,
-            "resource_release": self._handle_resource_release,
-            "model_transform": self._handle_model_transform,
-            POSE_UNDO_ACTION: self._handle_model_transform,
-            POSE_REDO_ACTION: self._handle_model_transform,
-            "config_apply": self._handle_config_apply,
-        }
+        """Compatibility view of the injected task registry."""
+        return {kind: spec.handler for kind, spec in self._task_specs().items()}
 
     def _handle_compute(
         self,
@@ -690,11 +670,9 @@ class ServiceManager:
         task_id: str,
         block_name: str = "stl_models",
         matrix: list[float] | None = None,
+        history_action: str | None = None,
     ) -> Future | None:
         """模型位姿变换（执行模块 / 模型位姿模块）：单任务读-变-写 + 重算 PCA + 重渲染。"""
-        with self._lock:
-            kind = self._tasks[task_id]["kind"]
-        history_action = kind if kind in POSE_HISTORY_ACTIONS else None
         if history_action is None and (matrix is None or len(matrix) != 16):
             raise ValueError("model_transform requires a 16-element matrix")
         return self._model_transform.run(
@@ -707,16 +685,78 @@ class ServiceManager:
             history_action=history_action,
         )
 
-    def _handle_config_apply(self, task_id: str, config: dict) -> None:
-        """配置下发生效（业务层 -> 服务层）。
+    def _handle_surface_projection(
+        self, task_id: str, block_name: str, mesh_revision: int, workpiece_frame_id: str, scene: dict,
+    ) -> Future:
+        manager = self._memory_manager.dynamic_memory if self._memory_manager is not None else None
+        if manager is None:
+            raise RuntimeError("动态内存管理器不可用。")
+        if type(mesh_revision) is not int or mesh_revision < 1 or not workpiece_frame_id:
+            raise ValueError("贴面任务必须绑定工件实例和网格版本。")
+        block = manager.get_block(block_name)
+        if block is None:
+            raise StaleProjectionMesh()
+        with manager.guard_block_version(block_name, block, mesh_revision) as current:
+            if not current or block.get("workpiece_frame_id") != workpiece_frame_id:
+                raise StaleProjectionMesh()
+        with self._lock:
+            context = self._tasks[task_id]["request_context"]
 
-        记录已生效配置并登记任务完成；执行模块可经 applied_config 查询。
+        def check_cancelled() -> None:
+            if self.is_cancelled(task_id):
+                raise CancelledError()
+
+        def project() -> None:
+            from .execution.one_shot_compute.surface_projection import project_scene
+
+            if not self._thread_processor.has_permit(self._requester):
+                raise PermissionError("贴面任务没有工件读取许可。")
+            check_cancelled()
+            with manager.guard_block_version(block_name, block, mesh_revision) as current:
+                if not current or block.get("workpiece_frame_id") != workpiece_frame_id:
+                    raise StaleProjectionMesh()
+                mesh = block.get("mesh")
+            if mesh is None:
+                raise ValueError("工件缺少完整三角网格。")
+            try:
+                result = project_scene(
+                    mesh.vertices, mesh.faces, scene, mesh_revision=mesh_revision, check_cancelled=check_cancelled,
+                )
+            except ValueError as error:
+                if error.args == ("stale_mesh",):
+                    raise StaleProjectionMesh() from error
+                raise
+            message = SurfaceProjectionUpdated(
+                context.get("request_id", task_id), task_id, context.get("project_id"),
+                context.get("ui_generation", 0), block_name, mesh_revision, workpiece_frame_id, result,
+            )
+            self._begin_commit(task_id)
+            with self._lock, manager.guard_block_version(block_name, block, mesh_revision) as current:
+                if not current or block.get("workpiece_frame_id") != workpiece_frame_id:
+                    raise StaleProjectionMesh()
+                self._display.dispatch_result(message)
+
+        return self._computation.run_oneshot(
+            self._requester, task_id, project, on_progress=self._report_long_task_progress,
+        )
+
+    def _handle_config_apply(self, task_id: str, config: dict) -> None:
+        """Record an isolated submitted configuration snapshot.
+
+        No configuration schema or execution consumer is defined at this layer.
         """
         with self._lock:
-            self._applied_config = dict(config)
+            current_task = self._tasks.get(task_id)
+            current_params = dict(current_task.get("params", {})) if current_task is not None else None
+        submitted = deepcopy(config)
+        params_snapshot = {**deepcopy(current_params), "config": deepcopy(submitted)} if current_params is not None else None
+        result_config = deepcopy(submitted)
+        with self._lock:
+            self._submitted_config = submitted
             task = self._tasks.get(task_id)
-            if task is not None:
-                task["result"] = {"config": self._applied_config}
+            if task is current_task and task is not None:
+                task["params"] = params_snapshot
+                task["result"] = {"config": result_config}
         self._log("config_apply", True)
 
     # ------------------------------------------------------------------
@@ -770,7 +810,7 @@ class ServiceManager:
             task_id = result["task"]
             with self._lock:
                 task = self._tasks.get(task_id)
-                if task is not None and task["kind"] not in _LONG_TASK_ACTIONS:
+                if task is not None and self._task_specs().get(task["kind"], TaskSpec(lambda: None)).execution_mode != "long":
                     task["status"] = "done"
                     task["result"] = result
         self._log("external_result", True)
@@ -792,9 +832,15 @@ class ServiceManager:
 
     @property
     def applied_config(self) -> dict[str, Any]:
-        """最近一次下发生效的配置。"""
+        """Legacy name for the most recently submitted configuration snapshot."""
         with self._lock:
-            return dict(self._applied_config)
+            return deepcopy(self._submitted_config)
+
+    @property
+    def submitted_config(self) -> dict[str, Any]:
+        """Return an isolated copy of the most recently submitted config snapshot."""
+        with self._lock:
+            return deepcopy(self._submitted_config)
 
     # ------------------------------------------------------------------
     # 日志（横切关注点）

@@ -9,11 +9,37 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 from collections.abc import Mapping, Sequence
+from contextlib import contextmanager
 from typing import Any
 
 _UNSET = object()  # 哨兵：表示节点未设置值
+
+
+def _clone_value(value: Any) -> Any:
+    """Copy exact builtin containers while borrowing opaque leaves read-only."""
+    container_types = (dict, list, tuple, set, frozenset)
+    if type(value) not in container_types:
+        return value
+    memo: dict[int, Any] = {}
+    seen: set[int] = set()
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if type(item) in container_types:
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            if type(item) is dict:
+                stack.extend(item.keys())
+                stack.extend(item.values())
+            else:
+                stack.extend(item)
+        else:
+            memo[id(item)] = item
+    return copy.deepcopy(value, memo)
 
 
 class _TagNode:
@@ -49,7 +75,12 @@ def _split_path(path: str | Sequence[str]) -> list[str]:
 
 
 class DynamicMemoryBlock:
-    """动态内存块：树状标签结构的任务数据存储单元。"""
+    """Dynamic tagged storage.
+
+    Builtin metadata containers are isolated on write and read. Opaque meshes
+    and arrays are borrowed read-only; replace them via set_many or
+    set_if_version rather than mutating them through a returned reference.
+    """
 
     def __init__(self, name: str = "default") -> None:
         self._name = name
@@ -162,7 +193,7 @@ class DynamicMemoryBlock:
             root = self._clone_tree(self._root)
             nodes = [self._ensure_in(root, parts) for parts, _ in prepared]
             for node, (_parts, value) in zip(nodes, prepared):
-                node.value = value
+                node.value = _clone_value(value)
             self._root = root
             self._version += 1
             return self._version
@@ -182,8 +213,14 @@ class DynamicMemoryBlock:
             values = {}
             for original, parts in normalized:
                 node = self._resolve(parts)
-                values[self._path_key(original)] = None if node is None or not node.has_value else node.value
+                values[self._path_key(original)] = None if node is None or not node.has_value else _clone_value(node.value)
             return self._version, values
+
+    @contextmanager
+    def guard_version(self, version: int):
+        """Protect publication of a derived result against concurrent writes."""
+        with self._lock:
+            yield not self._closed and self._version == version
 
     @staticmethod
     def _path_key(path: str | Sequence[str]) -> str:
@@ -197,7 +234,7 @@ class DynamicMemoryBlock:
             if not self._closed:
                 for original, parts in normalized:
                     node = self._resolve(parts)
-                    values[self._path_key(original)] = None if node is None or not node.has_value else node.value
+                    values[self._path_key(original)] = None if node is None or not node.has_value else _clone_value(node.value)
             return {
                 "version": self._version,
                 "closed": self._closed,
@@ -212,7 +249,7 @@ class DynamicMemoryBlock:
             node = self._resolve(path)
             if node is None or not node.has_value:
                 return default
-            return node.value
+            return _clone_value(node.value)
 
     def delete(self, path: str | Sequence[str]) -> bool:
         """删除标签（含子树），版本号自增。"""

@@ -17,36 +17,14 @@ from typing import Any
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
+from interaction.gui.viewport.gizmo_drag_session import GizmoDragSession
+from interaction.gui.viewport.gizmo_geometry import axis_basis as _axis_basis, ring_points as _ring_points
+
 _PCA_GIZMO_ORIGIN = (0.0, 0.0, 0.0)
 
 # ----------------------------------------------------------------------
 # 纯函数：4x4 位姿矩阵工具（行主序语义，与 model_transform 信号约定一致）
 # ----------------------------------------------------------------------
-
-def _mat_translate(delta: Any) -> Any:
-    """平移矩阵 T(d)。惰性导入 numpy（与文件其余部分一致的导入策略）。"""
-    import numpy as np
-
-    m = np.eye(4)
-    m[:3, 3] = np.asarray(delta, dtype=np.float64)
-    return m
-
-
-def _mat_rotate_about(axis: Any, angle: float, pivot: Any) -> Any:
-    """绕世界轴 axis 过 pivot 点旋转 angle（弧度）的矩阵：T(p)·R·T(-p)。"""
-    import numpy as np
-
-    a = np.asarray(axis, dtype=np.float64)
-    a = a / np.linalg.norm(a)
-    pivot = np.asarray(pivot, dtype=np.float64)
-    k = np.array(
-        [[0.0, -a[2], a[1]], [a[2], 0.0, -a[0]], [-a[1], a[0], 0.0]]
-    )
-    r = np.eye(3) + math.sin(angle) * k + (1.0 - math.cos(angle)) * (k @ k)
-    m = np.eye(4)
-    m[:3, :3] = r
-    return _mat_translate(pivot) @ m @ _mat_translate(-pivot)
-
 
 def _np_to_vtk_matrix(m: Any) -> Any:
     """numpy 4x4 -> vtkMatrix4x4。"""
@@ -69,44 +47,6 @@ def _np_from_vtk(vm: Any) -> Any:
     )
 
 
-def _axis_basis(axis: Any) -> tuple:
-    """主轴单位向量的正交基 (u, v)：与 axis 构成右手系，用于构建旋转环。"""
-    import numpy as np
-
-    a = np.asarray(axis, dtype=np.float64)
-    a = a / np.linalg.norm(a)
-    tmp = np.array([1.0, 0.0, 0.0]) if abs(a[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
-    u = np.cross(a, tmp)
-    u = u / np.linalg.norm(u)
-    v = np.cross(a, u)
-    return u, v
-
-
-def _make_ring(center: Any, axis: Any, radius: float, tube: float,
-               n_theta: int = 48, n_phi: int = 10) -> Any:
-    """构建垂直于 axis 的圆环网格（圆环面：半径 radius，管粗 tube）。"""
-    import numpy as np
-    import pyvista as pv
-
-    a = np.asarray(axis, dtype=np.float64)
-    a = a / np.linalg.norm(a)
-    u, v = _axis_basis(a)
-    center = np.asarray(center, dtype=np.float64)
-    theta = np.linspace(0.0, 2.0 * np.pi, n_theta, endpoint=False)
-    phi = np.linspace(0.0, 2.0 * np.pi, n_phi, endpoint=False)
-    t, p = np.meshgrid(theta, phi, indexing="ij")
-    # 广播：(n_theta, n_phi, 1) * (3,) -> (n_theta, n_phi, 3)
-    ct, st = np.cos(t)[:, :, None], np.sin(t)[:, :, None]
-    cp, sp = np.cos(p)[:, :, None], np.sin(p)[:, :, None]
-    radial = ct * u[None, None, :] + st * v[None, None, :]        # 环面径向
-    pts = (
-        center[None, None, :]
-        + radius * radial
-        + tube * (cp * radial + sp * a[None, None, :])
-    )
-    return pv.StructuredGrid(pts[:, :, 0], pts[:, :, 1], pts[:, :, 2])
-
-
 class ViewportWidget(QWidget):
     """3D 视口：pyvistaqt QtInteractor 实时渲染。"""
 
@@ -124,6 +64,7 @@ class ViewportWidget(QWidget):
         self._startup_render_observer: int | None = None
         self._lock = threading.RLock()
         self._models: dict[str, dict] = {}      # 模型注册表：source -> {actor, block, mesh}
+        self._overlays: dict[str, Any] = {}
         self._result_actor: Any | None = None   # 最近一次添加的模型 actor（尺度兜底）
         self._current_source: str | None = None  # 最近一次添加的模型身份（source 文件名）
         self._selected_source: str | None = None  # 当前选中模型（包围盒高亮归属）
@@ -137,7 +78,9 @@ class ViewportWidget(QWidget):
         self._hover_actor: Any = None            # 当前悬停的三维球手柄
         self._drag_feedback_callback: Callable[[str], None] | None = None  # 拖拽实时读数（状态栏）
         self._pca_center: Any = None             # 当前三维球质心（拖拽锚点）
-        self._drag: dict | None = None           # 拖拽会话（GUI 线程独占，None=非拖拽）
+        self._drag_actor = None
+        self._drag_handle_matrix = None
+        self._drag: GizmoDragSession | None = None           # 拖拽会话（GUI 线程独占，None=非拖拽）
         self._pose_edit_active = False           # 位姿编辑会话（仅会话内三维球可拖拽，其余时间视角操作零影响）
         self._transform_callback: Callable[[list[float]], None] | None = None  # 拖拽落地（16 元素行主序矩阵）
         self._gizmo_style_installed = False      # 三维球交互样式是否已替换（会话期间）
@@ -311,6 +254,30 @@ class ViewportWidget(QWidget):
         except Exception:  # noqa: BLE001 — pyvista 版本差异
             pass
 
+    def add_overlay(self, name: str, mesh: Any, **style: Any) -> Any | None:
+        """Add pickable geometry without affecting model selection or camera bounds."""
+        plotter = self.plotter
+        if plotter is None:
+            return None
+        actor = plotter.add_mesh(mesh, name=name, reset_camera=False, render=False, **style)
+        if float(style.get("opacity", 1.0)) <= 0:
+            actor.PickableOff()
+        actor.UseBoundsOff()
+        mapper = actor.GetMapper()
+        mapper.SetResolveCoincidentTopologyToPolygonOffset()
+        mapper.SetRelativeCoincidentTopologyLineOffsetParameters(0, -4)
+        mapper.SetRelativeCoincidentTopologyPointOffsetParameter(-4)
+        with self._lock:
+            self._overlays[name] = actor
+        return actor
+
+    def remove_overlay(self, name: str) -> None:
+        with self._lock:
+            actor = self._overlays.pop(name, None)
+            plotter = self._interactor
+        if actor is not None and plotter is not None:
+            plotter.remove_actor(actor, render=False)
+
     def _on_picked(self, picked_actor: Any) -> None:
         """通过拾取到的 actor 定位注册模型，区分共享几何的对象。"""
         if picked_actor is None:
@@ -321,13 +288,34 @@ class ViewportWidget(QWidget):
                 return  # 手柄覆盖在模型上时，交给三维球处理按下事件。
         with self._lock:
             callback = self._pick_callback
-            source = block = None
-            for name, meta in self._models.items():
+            overlays = tuple(self._overlays.items())
+            models = tuple(self._models.items())
+        overlay = self._picked_overlay(picked_actor, overlays)
+        source, block = overlay, None
+        if source is None:
+            for name, meta in models:
                 if meta.get("actor") == picked_actor:
                     source, block = meta.get("source", name), meta.get("block")
                     break
         if source is not None and callback is not None:
             callback(source, block)
+
+    def _picked_overlay(self, picked_actor: Any, overlays: tuple) -> str | None:
+        if not overlays:
+            return None
+        # A cell picker can return the solid at the same geometric depth as a
+        # point or line. Pick the rendered prop to respect its depth offset.
+        if all(actor != picked_actor for _, actor in overlays):
+            from vtkmodules.vtkRenderingCore import vtkPropPicker
+
+            plotter = self.plotter
+            if plotter is None or plotter.iren is None:
+                return None
+            x, y = plotter.iren.interactor.GetEventPosition()
+            picker = vtkPropPicker()
+            picker.Pick(x, y, 0, plotter.renderer)
+            picked_actor = picker.GetActor()
+        return next((name for name, actor in overlays if actor == picked_actor), None)
 
     def set_pick_callback(
         self, callback: Callable[[str, str | None], None] | None
@@ -589,7 +577,9 @@ class ViewportWidget(QWidget):
                 arrow = pv.Arrow(start=_PCA_GIZMO_ORIGIN, direction=unit, scale=arrow_len)
                 add_handle(arrow, color, ("translate_axis", unit, arrow_len))
                 # 旋转环（绕主轴旋转手柄，环面垂直于主轴）
-                ring = _make_ring(_PCA_GIZMO_ORIGIN, unit, ring_radius, ring_tube)
+                import pyvista as pv
+                ring_xyz = _ring_points(_PCA_GIZMO_ORIGIN, unit, ring_radius, ring_tube)
+                ring = pv.StructuredGrid(ring_xyz[:, :, 0], ring_xyz[:, :, 1], ring_xyz[:, :, 2])
                 add_handle(ring, color, ("rotate", unit, ring_radius))
             # 中心球（自由平面平移手柄）
             sphere = pv.Sphere(radius=sphere_radius, center=_PCA_GIZMO_ORIGIN)
@@ -786,31 +776,14 @@ class ViewportWidget(QWidget):
             iren = plotter.iren.interactor
             x, y = iren.GetEventPosition()
             renderer = plotter.renderer
-            mode = drag["mode"]
-            if mode in ("translate_axis", "translate_free"):
-                # 相机平行平面上的世界位移（屏幕拖多少、模型跟多少）
-                p = self._world_at_display(renderer, x, y, drag["disp_z"])
-                delta = p - drag["start_world"]
-                if mode == "translate_axis":
-                    t = float(np.dot(delta, drag["axis"]))
-                    vec = np.asarray(drag["axis"]) * t
-                    m = _mat_translate(vec) @ drag["m0"]
-                    text = f"平移: 沿主轴 {t:+.1f}"
-                else:
-                    m = _mat_translate(delta) @ drag["m0"]
-                    text = (
-                        f"平移: Δ[{delta[0]:+.1f}, {delta[1]:+.1f}, {delta[2]:+.1f}]"
-                    )
-            else:  # rotate
-                angle = self._screen_drag_angle(drag, x, y)
-                rotation = _mat_rotate_about(drag["axis"], angle, drag["pivot"])
-                m = rotation @ drag["m0"]
-                rotation[:3, 3] = 0.0
-                handle_matrix = _np_to_vtk_matrix(rotation @ drag["handle_matrix"])
+            p = None if drag.mode == "rotate" else self._world_at_display(renderer, x, y, drag.disp_z)
+            angle = self._screen_drag_angle(drag, x, y) if drag.mode == "rotate" else None
+            m, text, rotation = drag.transform(p, angle)
+            if rotation is not None:
+                handle_matrix = _np_to_vtk_matrix(rotation @ self._drag_handle_matrix)
                 for handle in self._pca_ball_actors:
                     handle.SetUserMatrix(handle_matrix)
-                text = f"旋转: 绕主轴 {math.degrees(angle):+.1f}°"
-            drag["actor"].SetUserMatrix(_np_to_vtk_matrix(m))
+            self._drag_actor.SetUserMatrix(_np_to_vtk_matrix(m))
             self.render()  # 合并高频鼠标移动产生的预览帧
             if self._drag_feedback_callback is not None:
                 self._drag_feedback_callback(text)
@@ -830,10 +803,13 @@ class ViewportWidget(QWidget):
         try:
             import numpy as np
 
-            m = _np_from_vtk(drag["actor"].GetMatrix())
+            actor = self._drag_actor
+            m = _np_from_vtk(actor.GetMatrix())
+            self._drag_actor = None
+            self._drag_handle_matrix = None
             if plotter is not None:
                 self.render()  # 保留松手时最终预览，同时走 Qt 帧合并队列
-            if np.allclose(m, drag["m0"], atol=1e-9):
+            if np.allclose(m, drag.m0, atol=1e-9):
                 return True  # 未移动（仅点击）：不落地
             if callback is not None:
                 callback([float(v) for v in m.ravel()])  # 行主序 16 元素
@@ -925,24 +901,24 @@ class ViewportWidget(QWidget):
         mode, axis, _size = part
         m0 = _np_from_vtk(model_actor.GetMatrix())
         pivot = m0[:3, :3] @ pivot + m0[:3, 3]
-        _, _, cz = self._display_of_world(plotter.renderer, pivot)
-        self._drag = {
-            "mode": mode,
-            "axis": None if axis is None else np.asarray(axis, dtype=np.float64),
-            "actor": model_actor,
-            "m0": m0,
-            "pivot": pivot,
-            "disp_z": cz,
-            "start_world": self._world_at_display(plotter.renderer, x, y, cz),
-            "handle_matrix": _np_from_vtk(handle_actor.GetMatrix()),
-        }
+        cz = self._display_of_world(plotter.renderer, pivot)[2] if mode != "rotate" else 0.5
+        self._drag_actor = model_actor
+        self._drag_handle_matrix = _np_from_vtk(handle_actor.GetMatrix())
+        self._drag = GizmoDragSession(
+            mode=mode,
+            axis=None if axis is None else np.asarray(axis, dtype=np.float64),
+            m0=m0,
+            pivot=pivot,
+            disp_z=cz,
+            start_world=None if mode == "rotate" else self._world_at_display(plotter.renderer, x, y, cz),
+        )
         if mode == "rotate" and axis is not None:
             # 按下瞬间的环面平面交点（旋转起始方向）：必须在此处求，
             # 首个 move 的屏幕插值点不在环上，惰性计算会引入切角误差
-            self._drag["grab_w"] = self._ray_plane_hit(
+            self._drag.grab_w = self._ray_plane_hit(
                 self._pca_renderer, x, y, _PCA_GIZMO_ORIGIN, axis,
             )
-            self._drag["last_angle"] = 0.0
+            self._drag.last_angle = 0.0
         # 拖拽中的手柄高亮（SW：活动手柄变黄）
         self._set_gizmo_color(handle_actor, (1.0, 0.85, 0.1))
         self._hover_actor = None
@@ -1000,8 +976,10 @@ class ViewportWidget(QWidget):
             plotter = self._interactor
         if plotter is not None:
             try:
-                drag["actor"].SetUserMatrix(_np_to_vtk_matrix(drag["m0"]))
-                handle_matrix = _np_to_vtk_matrix(drag["handle_matrix"])
+                actor = self._drag_actor
+                actor.SetUserMatrix(_np_to_vtk_matrix(drag.m0))
+                self._drag_actor = None
+                handle_matrix = _np_to_vtk_matrix(self._drag_handle_matrix)
                 for handle in self._pca_ball_actors:
                     handle.SetUserMatrix(handle_matrix)
                 plotter.render()
@@ -1011,22 +989,16 @@ class ViewportWidget(QWidget):
                 pass
         return True
 
-    def _screen_drag_angle(self, drag: dict, x: int, y: int) -> float:
+    def _screen_drag_angle(self, drag: GizmoDragSession, x: int, y: int) -> float:
         """将鼠标射线投到三维球的圆环平面，求绕所选主轴的角度。
         起始方向在按下瞬间记录（grab_w）；射线近似平行于平面时保持上一次角度。
         """
         import numpy as np
 
-        n = np.asarray(drag["axis"], dtype=np.float64)
+        n = np.asarray(drag.axis, dtype=np.float64)
         n = n / np.linalg.norm(n)
         w = self._ray_plane_hit(self._pca_renderer, x, y, _PCA_GIZMO_ORIGIN, n)
-        if w is None or drag["grab_w"] is None:
-            return drag.get("last_angle", 0.0)
-        v0 = drag["grab_w"]
-        v1 = w
-        angle = math.atan2(float(np.cross(v0, v1) @ n), float(v0 @ v1))
-        drag["last_angle"] = angle
-        return angle
+        return drag.angle_or_last(w, n)
 
     def _ray_plane_hit(self, renderer: Any, x: int, y: int,
                        point: Any, normal: Any) -> Any | None:
@@ -1145,4 +1117,3 @@ class ViewportWidget(QWidget):
             except Exception:  # noqa: BLE001
                 pass
         super().closeEvent(event)
-

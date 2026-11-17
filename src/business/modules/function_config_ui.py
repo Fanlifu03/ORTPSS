@@ -59,7 +59,7 @@ class FunctionConfigUI:
     # ------------------------------------------------------------------
 
     def modify_config(self, config: dict) -> bool:
-        """界面操作：修改并应用功能设置。"""
+        """界面操作：修改并提交功能设置快照。"""
         with self._lock:
             fc = self._config
         if fc is None:

@@ -2,7 +2,7 @@
 
 业务调度器子组件：
 - 向服务层（服务管理器）发送信号 / 取消信号
-- 配置变更下发生效
+- 提交配置快照
 - 接收服务管理器回传的进度 / 错误
 
 对应架构关系：
@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import threading
 from typing import Any, Callable
 
@@ -62,7 +63,7 @@ class ServiceScheduler:
         return ok
 
     def push_config(self, config: dict) -> bool:
-        """配置变更下发生效（业务层 -> 服务层）。"""
+        """提交配置快照（业务层 -> 服务层）。"""
         with self._lock:
             svc = self._svc
         if svc is None:

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QTabWidget,
     QTreeWidget,
     QTreeWidgetItem,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -129,10 +130,18 @@ class PropertiesPanel(QWidget):
 class LayerPanel(QWidget):
     layer_visibility_changed = Signal(str, bool)
     layer_opacity_changed = Signal(str, float)
+    defect_opacity_changed = Signal(str, float)
+    defect_annotation_activated = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
+        self.defects = QTreeWidget()
+        self.defects.setHeaderHidden(True)
+        self.defects.setObjectName("defectLayerTree")
+        self.defects.itemClicked.connect(self._activate_defect_item)
+        self.defects.itemActivated.connect(self._activate_defect_item)
+        layout.addWidget(self.defects)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         layout.addWidget(scroll)
@@ -143,6 +152,71 @@ class LayerPanel(QWidget):
         self._rows_layout.addWidget(self._empty)
         self._rows_layout.addStretch()
         self.rows = {}
+        self._defect_opacity = {"point": 1.0, "contour": 1.0}
+        self._defect_sliders = {}
+
+    def set_defect_annotations(self, point_summary="", contour_summary="", entries=()):
+        """Render current projection results as two selectable, grouped annotation layers."""
+        self.defects.clear()
+        if not point_summary and not contour_summary:
+            self.defects.hide()
+            return
+        self.defects.show()
+        for title, summary, kinds in (("缺陷点", point_summary, {"point"}), ("轮廓线", contour_summary, {"contour"})):
+            kind = next(iter(kinds))
+            group = QTreeWidgetItem([f"{title}  {summary}".strip()])
+            group.setFlags(group.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.defects.addTopLevelItem(group)
+            group.setExpanded(True)
+            controls = QWidget()
+            control_layout = QHBoxLayout(controls)
+            control_layout.setContentsMargins(4, 0, 4, 0)
+            heading = QLabel(f"{title}  {summary}".strip())
+            control_layout.addWidget(heading)
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setObjectName(f"{kind}DefectOpacity")
+            slider.setAccessibleName(f"{title}不透明度")
+            slider.setToolTip("不透明度")
+            slider.setRange(0, 100)
+            slider.setValue(round(self._defect_opacity[kind] * 100))
+            value = QLabel(f"{slider.value()}%")
+            slider.valueChanged.connect(lambda n, label=value: label.setText(f"{n}%"))
+            slider.valueChanged.connect(lambda n, key=kind: self._set_defect_opacity(key, n))
+            control_layout.addWidget(QLabel("不透明度"))
+            control_layout.addWidget(slider, 1)
+            control_layout.addWidget(value)
+            self.defects.setItemWidget(group, 0, controls)
+            self._defect_sliders[kind] = slider
+            for entry in entries:
+                if entry.get("kind") not in kinds:
+                    continue
+                label = f"{entry['id']}  {entry.get('status', '待计算')}"
+                if entry.get("reason"):
+                    label += f"  · {entry['reason']}"
+                child = QTreeWidgetItem([label])
+                child.setData(0, Qt.ItemDataRole.UserRole, entry['id'])
+                child.setToolTip(0, entry.get("details", ""))
+                group.addChild(child)
+
+    def _set_defect_opacity(self, kind, value):
+        opacity = value / 100
+        self._defect_opacity[kind] = opacity
+        self.defect_opacity_changed.emit(kind, opacity)
+
+    def select_defect_annotation(self, annotation_id):
+        for i in range(self.defects.topLevelItemCount()):
+            group = self.defects.topLevelItem(i)
+            for j in range(group.childCount()):
+                child = group.child(j)
+                if child.data(0, Qt.ItemDataRole.UserRole) == annotation_id:
+                    self.defects.setCurrentItem(child)
+                    return True
+        return False
+
+    def _activate_defect_item(self, item, _column=0):
+        annotation_id = item.data(0, Qt.ItemDataRole.UserRole)
+        if annotation_id:
+            self.defect_annotation_activated.emit(annotation_id)
 
     def set_layers(self, layers):
         while self._rows_layout.count() > 2:
@@ -171,6 +245,10 @@ class LayerPanel(QWidget):
             opacity.valueChanged.connect(
                 lambda value, key=layer_id: self.layer_opacity_changed.emit(key, value / 100)
             )
+
+    def set_empty_message(self, message):
+        """Describe the current no-layer state without changing layer controls."""
+        self._empty.setText(message)
 
 
 def _readonly_table(headers):
@@ -209,33 +287,57 @@ class PathPointPanel(QWidget):
 
 
 class TaskPanel(QWidget):
+    selection_changed = Signal()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         self._empty = QLabel("当前无任务")
-        self.table = _readonly_table(["任务 ID", "动作", "状态", "来源", "说明"])
+        self.table = _readonly_table(["任务 ID", "动作", "状态", "进度", "来源", "说明"])
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._cancel = QToolButton()
         layout.addWidget(self._empty)
         layout.addWidget(self.table)
+        layout.addWidget(self._cancel, alignment=Qt.AlignmentFlag.AlignRight)
+        self.table.itemSelectionChanged.connect(self.selection_changed)
+        self._tasks = []
         self.set_tasks([])
 
+    def set_cancel_action(self, action):
+        self._cancel.setDefaultAction(action)
+
     def set_tasks(self, tasks):
+        selected = self.selected_task()
+        selected_id = selected.get("task_id") if selected else None
         self._tasks = list(tasks)
         self._empty.setVisible(not tasks)
         self.table.setVisible(bool(tasks))
-        self.table.setRowCount(len(tasks))
-        for row, task in enumerate(tasks):
-            status = task["status"]
-            values = (
-                task.get("task_id", task.get("request_id")), task["action_id"],
-                {"failed": "失败", "cancelled": "已取消", "stale": "已过期"}.get(status, status),
-                "样例数据" if task["source"] == "sample" else "正常数据", task["message"],
-            )
-            for column, value in enumerate(values):
-                self.table.setItem(row, column, QTableWidgetItem(str(value)))
+        with QSignalBlocker(self.table):
+            self.table.clearSelection()
+            self.table.setRowCount(len(tasks))
+            for row, task in enumerate(tasks):
+                status = task["status"]
+                progress = task.get("progress")
+                values = (
+                    task.get("task_id", task.get("request_id")), task["action_id"],
+                    {"queued": "排队", "running": "运行", "cancelling": "取消中",
+                     "succeeded": "成功", "failed": "失败", "cancelled": "已取消",
+                     "stale": "已过期"}.get(status, status),
+                    "—" if progress is None else f"{progress:.0%}",
+                    "样例数据" if task["source"] == "sample" else "正常数据",
+                    task["message"] or task.get("block") or "",
+                )
+                for column, value in enumerate(values):
+                    item = QTableWidgetItem(str(value))
+                    item.setToolTip(str(value))
+                    self.table.setItem(row, column, item)
+                if selected_id and task.get("task_id") == selected_id:
+                    self.table.selectRow(row)
+        self.selection_changed.emit()
 
     def selected_task(self):
-        row = self.table.currentRow()
-        return self._tasks[row] if 0 <= row < len(self._tasks) else None
+        rows = self.table.selectionModel().selectedRows()
+        return self._tasks[rows[0].row()] if rows else None
 
 
 class WorkbenchPanels:

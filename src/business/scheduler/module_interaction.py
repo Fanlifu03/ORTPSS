@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import threading
 from typing import Any, Callable
 
@@ -111,7 +112,7 @@ class ModuleInteraction:
         return ss.send_signal(task_id, kind, **params)
 
     def push_config(self, config: dict) -> bool:
-        """配置下发 -> 服务调度器。"""
+        """将配置快照下发到服务调度器。"""
         with self._lock:
             ss = self._service_scheduler
         if ss is None:

@@ -11,13 +11,14 @@
 
 from __future__ import annotations
 
+from collections import deque
 from pathlib import Path
 from threading import Lock
 from typing import Any
 
 from PySide6.QtCore import QFile, Qt, Signal, Slot
 from PySide6.QtUiTools import QUiLoader
-from PySide6.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
 
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "log_panel.ui"
@@ -44,12 +45,18 @@ class LogPanel(QWidget):
         self._view.setReadOnly(True)
         self._view.setMaximumBlockCount(max_blocks)
         self._view.setPlaceholderText("（日志服务输出将显示在此处）")
+        self._lines: deque[str] = deque(maxlen=max_blocks)
+        self._filter = self.findChild(QLineEdit, "logFilter")
+        self._filter.textChanged.connect(self._apply_filter)
+        self.findChild(QPushButton, "clearLogBtn").clicked.connect(self.clear_log)
 
         self._log_service = log_service
+        self._detached = False
         self._sink_lock = Lock()
         self._append.connect(self._on_append_text, Qt.ConnectionType.QueuedConnection)
         if log_service is not None:
             log_service.add_sink(self._receive_log)
+            self.destroyed.connect(lambda: self.detach())
 
     def _receive_log(self, text: str) -> None:
         with self._sink_lock:
@@ -60,6 +67,7 @@ class LogPanel(QWidget):
         """停止订阅，并拦住日志线程已取得但尚未执行的回调。"""
         with self._sink_lock:
             service, self._log_service = self._log_service, None
+            self._detached = True
         if service is not None:
             service.remove_sink(self._receive_log)
 
@@ -82,10 +90,26 @@ class LogPanel(QWidget):
     @Slot(str)
     def _on_append_text(self, text: str) -> None:
         """GUI 线程内追加日志文本。"""
-        if self._view is not None:
-            self._view.appendPlainText(text)
+        if self._detached:
+            return
+        for line in text.splitlines():
+            evicts_visible = (
+                len(self._lines) == self._lines.maxlen and self._lines
+                and self._matches(self._lines[0])
+            )
+            self._lines.append(line)
+            if evicts_visible and self._filter.text().strip():
+                self._apply_filter()
+            elif self._matches(line):
+                self._view.appendPlainText(line)
+
+    def _matches(self, text: str) -> bool:
+        return self._filter.text().strip().casefold() in text.casefold()
+
+    def _apply_filter(self) -> None:
+        self._view.setPlainText("\n".join(line for line in self._lines if self._matches(line)))
 
     def clear_log(self) -> None:
         """清空日志面板。"""
-        if self._view is not None:
-            self._view.clear()
+        self._lines.clear()
+        self._view.clear()
