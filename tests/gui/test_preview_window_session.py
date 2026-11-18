@@ -12,7 +12,6 @@ from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR, PREVIEW_SCENE
 
 
 def test_preview_menu_loads_fixed_file_and_reloads_after_directory_change(tmp_path, monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     monkeypatch.setitem(sys.modules, "pyvistaqt", None)
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication, QMenu

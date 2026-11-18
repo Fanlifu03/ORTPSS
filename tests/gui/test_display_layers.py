@@ -11,7 +11,6 @@ from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR, PreviewSceneR
 
 @pytest.fixture
 def app(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
     return QApplication.instance() or QApplication([])

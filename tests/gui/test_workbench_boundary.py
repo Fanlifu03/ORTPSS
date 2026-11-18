@@ -96,7 +96,6 @@ def test_command_rejects_non_plain_payload(payload):
 
 
 def test_action_catalog_registers_each_id_once_and_reuses_legacy_objects(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QAction
     from PySide6.QtUiTools import QUiLoader
     from PySide6.QtWidgets import QApplication, QMenu, QToolBar
@@ -121,7 +120,6 @@ def test_action_catalog_registers_each_id_once_and_reuses_legacy_objects(monkeyp
 
 
 def test_stale_preview_reply_cannot_restore_previous_scene(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
 
     from business.modules.ui_preview import PreviewSceneHandler
@@ -163,7 +161,6 @@ def test_stale_preview_reply_cannot_restore_previous_scene(monkeypatch):
 
 
 def test_renderer_is_logged_once_after_the_first_visible_frame(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QWidget
 
     from interaction.gui.viewport_widget import ViewportWidget

@@ -12,6 +12,10 @@ FIXED_ID_NAMES = ("ORTPSS-001", "ORTPSS-002")
 _DEFAULT_FIXED_ID_DIR = Path(__file__).resolve().parent / "data" / "fixed_id"
 
 
+def pytest_configure() -> None:
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("ortpss test data")
     group.addoption(

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import os
 import hashlib
+import io
 import threading
 from pathlib import Path
 from collections.abc import Callable
@@ -165,17 +166,33 @@ class StlImportModule:
 
         from .binary_stl import load_large_binary_stl
         from .pca_lib import compute_pca
-        from .viewport_preview import build_viewport_preview
 
         with self._lock:
             manager = self._dyn_mgr
         target = manager.get_block(block_name)
         if target is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
-        input_version, previous = target.snapshot(("viewport_mesh",))
+        input_version = target.version
         start = perf_counter()
-        mesh = load_large_binary_stl(path) if Path(path).suffix.lower() == ".stl" else None
-        chunked_binary = mesh is not None
+        input_sha256 = None
+        chunked_binary = False
+        source_path = Path(path)
+        mesh = None
+        if source_path.suffix.lower() == ".stl":
+            small_stl_limit = 64 * 1024 * 1024
+            if source_path.stat().st_size <= small_stl_limit:
+                with source_path.open("rb") as stream:
+                    data = stream.read(small_stl_limit + 1)
+                if len(data) <= small_stl_limit:
+                    input_sha256 = hashlib.sha256(data).hexdigest()
+                    mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+                del data
+            if mesh is None:
+                stream_digest = hashlib.sha256()
+                mesh = load_large_binary_stl(source_path, digest=stream_digest)
+                chunked_binary = mesh is not None
+                if chunked_binary:
+                    input_sha256 = stream_digest.hexdigest()
         if mesh is None:
             mesh = trimesh.load(path)
         if isinstance(mesh, trimesh.Scene):
@@ -187,14 +204,6 @@ class StlImportModule:
         parsed = perf_counter()
         pca = compute_pca(mesh)
         pca_done = perf_counter()
-        viewport_mesh = None
-        if isinstance(mesh, trimesh.Trimesh):
-            try:
-                viewport_mesh = build_viewport_preview(mesh)
-            except ImportError:
-                # The headless import path can run without visualization dependencies.
-                pass
-        preview_done = perf_counter()
         # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
         with self._lock:
             tp, dyn_mgr, display = self._tp, self._dyn_mgr, self._display
@@ -208,14 +217,14 @@ class StlImportModule:
         source = os.path.basename(path)
         mesh.metadata["source"] = source  # 展示名；身份由 block 提供
         mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
-        mesh.metadata["source_path"] = str(Path(path).resolve())
+        mesh.metadata["source_path"] = str(source_path.resolve())
+        if input_sha256 is not None:
+            mesh.metadata["source_sha256"] = input_sha256
         if block is not target:
             raise RuntimeError("模型内存块已被替换")
         workpiece_frame_id = str(uuid4())
         model_data = {"source": source, "pca": pca, "mesh": mesh,
                       "workpiece_frame_id": workpiece_frame_id}
-        if viewport_mesh is not None or previous["viewport_mesh"] is not None:
-            model_data["viewport_mesh"] = viewport_mesh
         version = block.set_if_version(input_version, model_data)
         if version is None:
             raise RuntimeError("导入期间模型版本已变化，请重试")
@@ -224,12 +233,11 @@ class StlImportModule:
                 "event": "stl_import_geometry", "block": block_name, "version": version,
                 "chunked_binary": chunked_binary, "vertices": len(mesh.vertices),
                 "faces": len(mesh.faces) if isinstance(mesh, trimesh.Trimesh) else None,
-                "preview_faces": viewport_mesh.n_cells if viewport_mesh is not None else None,
+                "source_sha256": input_sha256,
                 "parse_ms": round((parsed - start) * 1000, 1),
                 "pca_ms": round((pca_done - parsed) * 1000, 1),
-                "preview_ms": round((preview_done - pca_done) * 1000, 1),
             })
-        result = ModelUpdated(block_name, source, version, mesh, viewport_mesh=viewport_mesh,
+        result = ModelUpdated(block_name, source, version, mesh,
                               workpiece_frame_id=workpiece_frame_id, source_path=mesh.metadata["source_path"])
         if display is not None:
             display.dispatch_result(result)

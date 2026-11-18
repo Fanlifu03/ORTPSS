@@ -10,12 +10,14 @@
 from __future__ import annotations
 
 import math
+import os
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from interaction.gui.viewport.gizmo_drag_session import GizmoDragSession
 from interaction.gui.viewport.gizmo_geometry import axis_basis as _axis_basis, ring_points as _ring_points
@@ -45,6 +47,19 @@ def _np_from_vtk(vm: Any) -> Any:
         [[vm.GetElement(r, c) for c in range(4)] for r in range(4)],
         dtype=np.float64,
     )
+
+
+@dataclass
+class _LeftClick:
+    start: tuple[int, int]
+    renderer: Any
+    threshold: float
+    generation: int
+    dragged: bool = False
+
+    def update(self, position: tuple[int, int]) -> None:
+        distance = abs(position[0] - self.start[0]) + abs(position[1] - self.start[1])
+        self.dragged = self.dragged or distance >= self.threshold
 
 
 class ViewportWidget(QWidget):
@@ -83,13 +98,16 @@ class ViewportWidget(QWidget):
         self._drag: GizmoDragSession | None = None           # 拖拽会话（GUI 线程独占，None=非拖拽）
         self._pose_edit_active = False           # 位姿编辑会话（仅会话内三维球可拖拽，其余时间视角操作零影响）
         self._transform_callback: Callable[[list[float]], None] | None = None  # 拖拽落地（16 元素行主序矩阵）
-        self._gizmo_style_installed = False      # 三维球交互样式是否已替换（会话期间）
-        self._prev_style: Any = None             # 会话前的原交互样式（退出时还原）
-        self._gizmo_style: Any = None            # 会话期间的三维球感知交互样式实例
-        self._gizmo_style_base: Any = None       # 其 pyvista 基类（手动驱动相机用）
+        self._prev_style: Any = None
+        self._interaction_style: Any = None
+        self._move_observer: int | None = None
+        self._left_click: _LeftClick | None = None
+        self._click_generation = 0
+        self._gizmo_owns_left = False
+        # Target-machine latency acceptance is required before enabling by default.
+        self._release_picking = os.environ.get("ORTPSS_RELEASE_PROP_PICKING") == "1"
         self._last_pca_drawn: dict | None = None  # 最近一次绘制的 pca（内容未变不重建，防闪烁）
         self._origin_marker: Any | None = None
-        self._picking_enabled = False            # mesh 拾取是否已启用
         self._pick_callback: Callable[[str, str | None], None] | None = None  # 拾取回调（source, block）
 
         layout = QVBoxLayout(self)
@@ -106,7 +124,18 @@ class ViewportWidget(QWidget):
         try:
             from pyvistaqt import QtInteractor
 
-            self._interactor = QtInteractor(self, auto_update=False)
+            viewport = self
+
+            class _ViewportInteractor(QtInteractor):
+                def focusOutEvent(self, event: Any) -> None:
+                    viewport.cancel_click_selection()
+                    super().focusOutEvent(event)
+
+                def leaveEvent(self, event: Any) -> None:
+                    viewport.cancel_click_selection()
+                    super().leaveEvent(event)
+
+            self._interactor = _ViewportInteractor(self, auto_update=False)
             layout.removeWidget(self._placeholder)
             self._placeholder.deleteLater()
             self._placeholder = None
@@ -118,6 +147,13 @@ class ViewportWidget(QWidget):
                 self._log_service.warning("render_backend_unavailable", error=str(exc))
             if self._placeholder is not None:
                 self._placeholder.setText("pyvistaqt 不可用，3D 视口已禁用")
+        else:
+            try:
+                self._install_interaction_style()
+            except Exception as exc:
+                self._restore_interaction_style()
+                if self._log_service is not None:
+                    self._log_service.warning("viewport_interaction_style_unavailable", error=str(exc))
 
     # ------------------------------------------------------------------
     # 属性
@@ -154,12 +190,17 @@ class ViewportWidget(QWidget):
         return (left, bottom, middle, top), (middle, bottom, right, top)
 
     def resizeEvent(self, event: Any) -> None:
+        self.cancel_click_selection()
         super().resizeEvent(event)
         axes, pca = self._corner_viewports()
         if self._origin_marker is not None and self._interactor is not None:
             self._interactor.renderer.axes_widget.SetViewport(*axes)
         if self._pca_renderer is not None:
             self._pca_renderer.SetViewport(*pca)
+
+    def hideEvent(self, event: Any) -> None:
+        self.cancel_click_selection()
+        super().hideEvent(event)
 
     def _remove_startup_render_observer(self) -> None:
         observer, self._startup_render_observer = self._startup_render_observer, None
@@ -223,42 +264,31 @@ class ViewportWidget(QWidget):
             plotter = self._interactor
         if plotter is None:
             return None
+        self.cancel_click_selection()
         kwargs.setdefault("render", False)
-        actor = plotter.add_mesh(mesh, **kwargs)
+        try:
+            actor = plotter.add_mesh(mesh, **kwargs)
+        except Exception:
+            name = kwargs.get("name")
+            if name is not None:
+                # An interrupted add may already have registered the new actor.
+                plotter.remove_actor(name, render=False)
+            raise
         with self._lock:
             self._result_actor = actor
             identity = block or source
             self._current_source = identity
             if identity is not None:
                 self._models[identity] = {"actor": actor, "block": block, "mesh": mesh, "source": source}
-        self._enable_mesh_picking()
         self.render()
         return actor
-
-    def _enable_mesh_picking(self) -> None:
-        """启用 mesh 拾取（首次添加网格时一次）；左键点击拾取模型。"""
-        with self._lock:
-            plotter, enabled = self._interactor, self._picking_enabled
-        if plotter is None or enabled:
-            return
-        try:
-            plotter.enable_mesh_picking(
-                callback=self._on_picked,
-                use_actor=True,
-                show=False,  # 不用 pyvista 自带高亮，联动高亮统一走 highlight_result（包围盒）
-                left_clicking=True,  # 左键直接拾取（默认 False，需改键）
-                show_message=False,  # 关闭 pyvista 默认英文提示
-            )
-            with self._lock:
-                self._picking_enabled = True
-        except Exception:  # noqa: BLE001 — pyvista 版本差异
-            pass
 
     def add_overlay(self, name: str, mesh: Any, **style: Any) -> Any | None:
         """Add pickable geometry without affecting model selection or camera bounds."""
         plotter = self.plotter
         if plotter is None:
             return None
+        self.cancel_click_selection()
         actor = plotter.add_mesh(mesh, name=name, reset_camera=False, render=False, **style)
         if float(style.get("opacity", 1.0)) <= 0:
             actor.PickableOff()
@@ -272,50 +302,53 @@ class ViewportWidget(QWidget):
         return actor
 
     def remove_overlay(self, name: str) -> None:
+        self.cancel_click_selection()
         with self._lock:
             actor = self._overlays.pop(name, None)
             plotter = self._interactor
         if actor is not None and plotter is not None:
             plotter.remove_actor(actor, render=False)
 
-    def _on_picked(self, picked_actor: Any) -> None:
-        """通过拾取到的 actor 定位注册模型，区分共享几何的对象。"""
-        if picked_actor is None:
-            return
-        if self._pose_edit_active and self._pca_renderer is not None:
-            x, y = self._interactor.iren.interactor.GetEventPosition()
-            if self._drag is not None or self._pick_gizmo_part(x, y) is not None:
-                return  # 手柄覆盖在模型上时，交给三维球处理按下事件。
-        with self._lock:
-            callback = self._pick_callback
-            overlays = tuple(self._overlays.items())
-            models = tuple(self._models.items())
-        overlay = self._picked_overlay(picked_actor, overlays)
-        source, block = overlay, None
-        if source is None:
-            for name, meta in models:
-                if meta.get("actor") == picked_actor:
-                    source, block = meta.get("source", name), meta.get("block")
-                    break
-        if source is not None and callback is not None:
-            callback(source, block)
-
-    def _picked_overlay(self, picked_actor: Any, overlays: tuple) -> str | None:
-        if not overlays:
+    def _pick_identity(self, prop: Any) -> tuple[str, str | None] | None:
+        """Route the single picked prop through the current actor registry."""
+        if prop is None or not prop.GetPickable() or not prop.GetVisibility():
             return None
-        # A cell picker can return the solid at the same geometric depth as a
-        # point or line. Pick the rendered prop to respect its depth offset.
-        if all(actor != picked_actor for _, actor in overlays):
-            from vtkmodules.vtkRenderingCore import vtkPropPicker
+        for name, actor in self._overlays.items():
+            if actor == prop:
+                return name, None
+        for name, info in self._models.items():
+            if info["actor"] == prop:
+                return info.get("source", name), info.get("block")
+        return None
 
-            plotter = self.plotter
-            if plotter is None or plotter.iren is None:
-                return None
-            x, y = plotter.iren.interactor.GetEventPosition()
-            picker = vtkPropPicker()
-            picker.Pick(x, y, 0, plotter.renderer)
-            picked_actor = picker.GetActor()
-        return next((name for name, actor in overlays if actor == picked_actor), None)
+    def cancel_click_selection(self) -> None:
+        """Invalidate the pending click without consuming the native release."""
+        self._left_click = None
+        self._click_generation += 1
+
+    def _pick_on_release(self, position: tuple[int, int], renderer: Any) -> None:
+        if not self._release_picking or self._pick_callback is None:
+            return
+        generation = self._click_generation
+        identity = self._pick_identity(self._pick_scene_prop(position, renderer))
+        if identity is not None and generation == self._click_generation and self._pick_callback is not None:
+            self._pick_callback(*identity)
+
+    @staticmethod
+    def _pick_scene_prop(position: tuple[int, int], renderer: Any) -> Any:
+        """Read the visible prop ID from one hardware selection pixel."""
+        from vtkmodules.vtkCommonDataModel import vtkSelectionNode
+        from vtkmodules.vtkRenderingOpenGL2 import vtkOpenGLHardwareSelector
+
+        x, y = position
+        selector = vtkOpenGLHardwareSelector()
+        selector.SetRenderer(renderer)
+        selector.SetArea(x, y, x, y)
+        selector.SetActorPassOnly(True)
+        selector.SetCaptureZValues(False)
+        selection = selector.Select()
+        node = selection.GetNode(0) if selection is not None else None
+        return node.GetProperties().Get(vtkSelectionNode.PROP()) if node is not None else None
 
     def set_pick_callback(
         self, callback: Callable[[str, str | None], None] | None
@@ -326,6 +359,7 @@ class ViewportWidget(QWidget):
 
     def remove_model(self, source: str) -> None:
         """Remove a registered model actor and its stale selection state."""
+        self.cancel_click_selection()
         with self._lock:
             identity = self._resolve_model_identity(source)
             meta = self._models.pop(identity, None) if identity is not None else None
@@ -449,28 +483,6 @@ class ViewportWidget(QWidget):
     # ------------------------------------------------------------------
     # 位姿交互（PCA 编辑改位姿：拖拽平移 / 旋转 actor，应用后经信号落地）
     # ------------------------------------------------------------------
-
-    def enable_actor_interaction_style(self) -> None:
-        """切换为 Actor 交互样式：鼠标拖拽直接平移 / 旋转模型（预览）。"""
-        with self._lock:
-            plotter = self._interactor
-        if plotter is None:
-            return
-        try:
-            plotter.enable_trackball_actor_style()
-        except Exception:  # noqa: BLE001 — pyvista 版本差异
-            pass
-
-    def restore_camera_style(self) -> None:
-        """恢复相机交互样式（旋转 / 缩放 / 平移视角）。"""
-        with self._lock:
-            plotter = self._interactor
-        if plotter is None:
-            return
-        try:
-            plotter.enable_trackball_style()
-        except Exception:  # noqa: BLE001 — pyvista 版本差异
-            pass
 
     def get_actor_transform(self) -> list[float] | None:
         """读取当前成果模型的 4x4 位姿矩阵（行主序 16 元素；无模型为 None）。"""
@@ -630,96 +642,102 @@ class ViewportWidget(QWidget):
             self._drag_feedback_callback = callback
 
     def set_pose_edit_active(self, active: bool) -> None:
-        """位姿编辑会话开关（主窗口「编辑 PCA」打开/关闭对话框时切换）。
-
-        仅会话内三维球手柄可拖拽；会话外按下事件零处理——相机交互不受任何影响。
-        """
-        with self._lock:
-            self._pose_edit_active = bool(active)
-        if active:
-            self._install_gizmo_style()
-        else:
+        """Toggle gizmo behavior without replacing the shared camera style."""
+        self.cancel_click_selection()
+        self._pose_edit_active = bool(active)
+        if not active:
             self.cancel_drag()
-            self._restore_gizmo_style()
+            self._restore_gizmo_colors()
+            self._hover_actor = None
 
-    def _install_gizmo_style(self) -> None:
-        """进入位姿编辑会话：替换为三维球感知的交互样式（退出时还原）。
+    def _install_interaction_style(self) -> None:
+        from pyvista.plotting.render_window_interactor import InteractorStyleTrackballCamera
 
-        事件接线依据本环境实测：
-        - press/release：pyvista 的 InteractorStyleCaptureMixin 在 style 上
-          自带观察器并转发到 OnLeftButtonDown/Up（python 覆写可收到）；
-        - move：VTK 内部对 OnMouseMove 的 python 虚分发不可靠，且 style 上
-          一旦挂 MouseMoveEvent 观察器，C++ trackball 处理即被压制——
-          因此 move 由观察器全权接管：拖拽中做预览（相机静止），
-          非拖拽时手动驱动基类 trackball（相机旋转，不存在双重处理）。
-        """
-        with self._lock:
-            plotter = self._interactor
-        if plotter is None or self._gizmo_style_installed:
+        plotter = self._interactor
+        viewport = self
+
+        class _ViewportStyle(InteractorStyleTrackballCamera):
+            # PyVista's capture mixin already delivers press and release here.
+            def OnLeftButtonDown(self) -> None:
+                viewport.cancel_click_selection()
+                viewport._gizmo_owns_left = viewport._gizmo_press()
+                if viewport._gizmo_owns_left:
+                    return
+                x, y = self.GetInteractor().GetEventPosition()
+                generation = viewport._click_generation
+                super().OnLeftButtonDown()
+                renderer = self.GetCurrentRenderer()
+                if renderer == plotter.renderer and generation == viewport._click_generation:
+                    logical_distance = QApplication.startDragDistance() or 10
+                    viewport._left_click = _LeftClick(
+                        (x, y), renderer, logical_distance * plotter.devicePixelRatioF(), generation,
+                    )
+
+            def OnLeftButtonUp(self) -> None:
+                gesture, viewport._left_click = viewport._left_click, None
+                if viewport._gizmo_owns_left:
+                    viewport._gizmo_owns_left = False
+                    viewport._gizmo_release()
+                    return
+                iren = self.GetInteractor()
+                position = iren.GetEventPosition()
+                renderer = self.GetCurrentRenderer()
+                width, height = iren.GetSize()
+                if gesture is not None:
+                    gesture.update(position)
+                # VTK StopState renders a full frame even when the camera never moved.
+                skip_redraw = (viewport._release_picking and gesture is not None
+                               and not gesture.dragged and iren.GetEnableRender())
+                if skip_redraw:
+                    iren.EnableRenderOff()
+                try:
+                    super().OnLeftButtonUp()
+                finally:
+                    if skip_redraw:
+                        iren.EnableRenderOn()
+                if gesture is None:
+                    return
+                x, y = position
+                if (not viewport._closing and not gesture.dragged and renderer == gesture.renderer
+                        and gesture.generation == viewport._click_generation
+                        and renderer == plotter.renderer and 0 <= x < width and 0 <= y < height):
+                    left, bottom, right, top = renderer.GetViewport()
+                    if left <= x / width < right and bottom <= y / height < top:
+                        viewport._pick_on_release(position, renderer)
+
+            def on_move(self, *_args: Any) -> None:
+                if viewport._gizmo_owns_left:
+                    viewport._gizmo_move()
+                    return
+                position = self.GetInteractor().GetEventPosition()
+                gesture = viewport._left_click
+                if gesture is not None:
+                    gesture.update(position)
+                    if not gesture.dragged:
+                        return
+                elif viewport._pose_edit_active:
+                    viewport._update_hover(*position)
+                super().OnMouseMove()
+
+        style = _ViewportStyle(plotter.iren)
+        self._prev_style = plotter.iren.style
+        self._move_observer = style.AddObserver("MouseMoveEvent", style.on_move)
+        self._interaction_style = style
+        plotter.iren.style = style
+
+    def _restore_interaction_style(self) -> None:
+        style, self._interaction_style = self._interaction_style, None
+        observer, self._move_observer = self._move_observer, None
+        previous, self._prev_style = self._prev_style, None
+        self.cancel_click_selection()
+        self._gizmo_owns_left = False
+        if style is None:
             return
-        try:
-            from pyvista.plotting.render_window_interactor import (
-                InteractorStyleTrackballCamera,
-            )
-
-            outer = self
-
-            class _GizmoStyle(InteractorStyleTrackballCamera):
-                """三维球感知的交互样式（仅会话期间在位，经 iren.style 官方入口安装）。"""
-
-                def OnLeftButtonDown(self) -> None:
-                    if outer._gizmo_press():
-                        return  # 命中手柄：吞掉，相机不进入旋转
-                    InteractorStyleTrackballCamera.OnLeftButtonDown(self)
-
-                def OnLeftButtonUp(self) -> None:
-                    if outer._gizmo_release():
-                        return  # 拖拽落地：相机状态本就未被改变
-                    InteractorStyleTrackballCamera.OnLeftButtonUp(self)
-
-            style = _GizmoStyle(plotter.iren)
-            self._prev_style = plotter.iren.style
-            self._gizmo_style_base = InteractorStyleTrackballCamera
-            # 官方属性入口：setter 同步 _style_class 并 update_style（内部状态一致）
-            plotter.iren.style = style
-            self._gizmo_style = style
-            # 事件分发接管（见上）：mixin.add_observer 走 style 记录式挂载。
-            # move 的 OnMouseMove python 虚分发不可靠，用 style 观察器接收
-            # （实测可靠）；Esc 取消走 Qt 应用级快捷键（主窗口接线）。
-            style.add_observer("MouseMoveEvent", self._on_style_move)
-            self._gizmo_style_installed = True
-        except Exception:  # noqa: BLE001 — pyvista/VTK 版本差异
-            self._gizmo_style_installed = False
-
-    def _on_style_move(self, *_args: Any) -> None:
-        """MouseMove 分发接管（style 观察器）：拖拽预览、悬停高亮或驱动相机旋转。"""
-        if self._drag is not None:
-            self._gizmo_move()
-            return
-        if self._gizmo_style is not None and self._pose_edit_active:
-            try:
-                x, y = self._gizmo_style.GetInteractor().GetEventPosition()
-                if self._update_hover(x, y):
-                    return  # 悬停高亮变化已渲染
-            except Exception:  # noqa: BLE001 — 渲染状态异常
-                pass
-        # 非拖拽：手动驱动 trackball（C++ 处理已被本观察器压制，见安装注释）
-        if self._gizmo_style is not None:
-            self._gizmo_style_base.OnMouseMove(self._gizmo_style)
-
-    def _restore_gizmo_style(self) -> None:
-        """退出位姿编辑会话：还原原交互样式（经 iren.style 官方入口）。"""
-        if not self._gizmo_style_installed:
-            return
-        with self._lock:
-            plotter, prev = self._interactor, self._prev_style
-        if plotter is not None and prev is not None:
-            try:
-                plotter.iren.style = prev
-            except Exception:  # noqa: BLE001 — 样式状态异常
-                pass
-        self._gizmo_style_installed = False
-        self._prev_style = None
+        if observer is not None:
+            style.RemoveObserver(observer)
+        plotter = self._interactor
+        if plotter is not None and plotter.iren.style is style:
+            plotter.iren.style = previous
 
     def is_dragging(self) -> bool:
         """是否正在进行三维球拖拽（主窗口据此抑制拖拽中的 pca 请求）。"""
@@ -751,7 +769,7 @@ class ViewportWidget(QWidget):
                 return False
             handle_actor, part = hit
             self._start_drag(plotter, handle_actor, part, x, y)
-            return True
+            return self._drag is not None
         except Exception:  # noqa: BLE001 — 拾取 / 渲染状态异常
             self._drag = None
             return False
@@ -1107,6 +1125,8 @@ class ViewportWidget(QWidget):
             event.accept()
             return
         self._closing = True
+        self.cancel_drag()
+        self._restore_interaction_style()
         self._remove_startup_render_observer()
         self._remove_pca_renderer()
         self._frame_timer.stop()

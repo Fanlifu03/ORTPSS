@@ -6,7 +6,7 @@ from pathlib import Path
 from threading import RLock
 from typing import Any
 
-from PySide6.QtCore import QFile, QSettings, QSignalBlocker, Qt, Signal, Slot
+from PySide6.QtCore import QFile, QSettings, QSignalBlocker, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QAction, QKeySequence, QShortcut
 from PySide6.QtUiTools import QUiLoader
 from PySide6.QtWidgets import (
@@ -87,6 +87,7 @@ class MainWindow(QMainWindow):
         self._mode = mode
         self._closing = False
         self._model_versions: dict[str, int] = {}
+        self._pending_model_draws: dict[str, ModelUpdated] = {}
         self._display_lock = RLock()
 
         # 1. 从 .ui 文件加载界面（self 即 .ui 中的 MainWindow）
@@ -167,6 +168,19 @@ class MainWindow(QMainWindow):
 
         self.statusBar().showMessage("就绪")
         self._assemble_workbench()
+
+    def showEvent(self, event: Any) -> None:
+        super().showEvent(event)
+        QTimer.singleShot(0, self._retry_model_draws)
+
+    def _retry_model_draws(self) -> None:
+        if self._closing:
+            return
+        for block, result in tuple(self._pending_model_draws.items()):
+            if self._pending_model_draws.get(block) is result:
+                self._render_committed_model(
+                    result, select=self._controller.state.selected_id == f"live:{block}",
+                )
 
     def _assemble_workbench(self) -> None:
         self.setWindowTitle("ORTPSS 涂装修复工作台")
@@ -305,6 +319,7 @@ class MainWindow(QMainWindow):
         if self._pose_dialog is not None:
             self._pose_dialog.close()
         self._viewport.close()
+        self._pending_model_draws.clear()
         super().closeEvent(event)
         if event.isAccepted():
             self.workbench_closed.emit()
@@ -348,6 +363,7 @@ class MainWindow(QMainWindow):
 
     def _remove_released_model(self, block: str) -> None:
         self._model_versions.pop(block, None)
+        self._pending_model_draws.pop(block, None)
         if self._current_block == block:
             self._set_selection(None)
         self._viewport.remove_model_block(block)
@@ -392,14 +408,15 @@ class MainWindow(QMainWindow):
         """
         if source and not block:
             block = self._viewport.model_block(source)
-        if block != self._current_block:
+        has_model = bool(block and self._viewport.has_model(block))
+        active_block = block if has_model else None
+        if active_block != self._current_block:
             if self._pose_dialog is not None:
                 self._pose_dialog.close()
             self._pca_cache = None
             self._pca_request += 1
             self._viewport.remove_pca_ball()
-        has_model = bool(block and self._viewport.has_model(block))
-        self._current_block = block if has_model else None
+        self._current_block = active_block
         if hasattr(self, "_controller"):
             if source and block and not has_model:
                 self._controller.record_live_resource(source, block)
@@ -488,6 +505,7 @@ class MainWindow(QMainWindow):
 
     def _on_escape(self) -> None:
         """Esc（应用级）：拖拽中取消本次拖拽；否则关闭位姿编辑对话框。"""
+        self._viewport.cancel_click_selection()
         if self._viewport.cancel_drag():
             return
         if self._pose_dialog is not None:
@@ -609,36 +627,47 @@ class MainWindow(QMainWindow):
     def _display_model(self, result: ModelUpdated) -> None:
         if result.version < self._model_versions.get(result.block, -1):
             return
+        self._model_versions[result.block] = result.version
+        self._pending_model_draws[result.block] = result
+        self._controller.record_live_model(result.source, result.block)
+        if result.workpiece_frame_id is not None:
+            self._controller.record_projection_target(
+                result.block, result.source, result.version, result.workpiece_frame_id, result.source_path,
+            )
+        select = not result.restoring_pose or self._controller.state.selected_id == f"live:{result.block}"
+        self._render_committed_model(result, select=select)
+
+    def _render_committed_model(self, result: ModelUpdated, *, select: bool) -> None:
+        """Draw the full mesh for a registered model revision."""
         try:
             import pyvista as pv
             import trimesh
 
-            mesh = result.viewport_mesh if result.viewport_mesh is not None else result.mesh
+            mesh = result.mesh
             if isinstance(mesh, trimesh.Trimesh):
                 mesh = pv.PolyData.from_regular_faces(mesh.vertices, mesh.faces)
-            elif not isinstance(mesh, pv.DataSet):
+            if not isinstance(mesh, pv.DataSet):
                 raise TypeError("unsupported model geometry")
-            is_new = not self._viewport.has_model(result.block)
-            self._viewport.add_mesh(
+
+            actor = self._viewport.add_mesh(
                 mesh, source=result.source, block=result.block,
-                name=f"model_{result.block}", reset_camera=is_new,
+                name=f"model_{result.block}", reset_camera=not self._viewport.has_model(result.block),
             )
-            self._model_versions[result.block] = result.version
-            self._controller.record_live_model(result.source, result.block)
-            if result.workpiece_frame_id is not None:
-                self._controller.record_projection_target(
-                    result.block, result.source, result.version, result.workpiece_frame_id, result.source_path,
-                )
-            if not result.restoring_pose or result.block == self._current_block:
-                self._set_selection(result.source, result.block)
-            self._viewport.render()
-            if self._log_service is not None:
-                self._log_service.info(
-                    "model_viewport_ready", block=result.block, version=result.version,
-                    rendered_cells=mesh.n_cells, simplified=result.viewport_mesh is not None,
-                )
-            if result.viewport_mesh is not None:
-                self.statusBar().showMessage(f"简化视图 · {mesh.n_cells:,} / {len(result.mesh.faces):,} 面", 5000)
+            if actor is None:
+                raise RuntimeError("视口尚未就绪")
         except Exception as exc:
+            self._viewport.remove_model_block(result.block)
+            if select:
+                self._set_selection(result.source, result.block)
             self._log_exception("渲染成果失败", exc)
             self.statusBar().showMessage(f"渲染成果失败: {exc}", 5000)
+            return
+
+        self._pending_model_draws.pop(result.block, None)
+        if select:
+            self._set_selection(result.source, result.block)
+        self._viewport.render()
+        if self._log_service is not None:
+            self._log_service.info(
+                "model_viewport_ready", block=result.block, version=result.version, rendered_cells=mesh.n_cells,
+            )

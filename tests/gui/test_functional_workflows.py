@@ -9,7 +9,6 @@ import pytest
 
 def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl_paths):
     """Triggering the actual legacy menu action routes each chosen file to the controller."""
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QApplication
 
@@ -37,7 +36,6 @@ def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl
 
 def test_import_menu_action_with_empty_selection_submits_nothing(monkeypatch):
     """Canceling the file picker leaves the workbench command stream untouched."""
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QApplication
 

@@ -8,6 +8,18 @@ python -m pip install pytest
 python -m pytest tests -q
 ```
 
+## 全精度 STL 视口交互
+
+普通工作台显示导入的完整 STL 网格。发布验收期间默认用「工程资源」列表选模。在 Windows 桌面会话中可临时开启松手时的 prop 拾取，并在原生 Qt/QVTK 窗口复测高 DPI、遮挡和事件分发。
+
+```powershell
+$env:QT_QPA_PLATFORM = 'windows'
+$env:QT_SCALE_FACTOR = '1.5'
+python -m pytest tests/gui/test_viewport_interaction.py -q
+$env:ORTPSS_RELEASE_PROP_PICKING = '1'
+python src/main.py
+```
+
 ## 从 GUI 打开预览
 
 正常启动 `python src/main.py` 后，点「预览 → 打开预览窗口」。程序自动读取 [ORTPSS-PREVIEW-001.json](data/fixed_id/ORTPSS-PREVIEW-001.json)，在独立窗口显示基材、涂层和路径三层。关闭预览即可继续操作普通窗口。

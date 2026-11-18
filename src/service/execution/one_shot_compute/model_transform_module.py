@@ -162,9 +162,8 @@ class ModelTransformModule:
         block = dyn_mgr.get_block(block_name)
         if block is None:
             raise KeyError(f"dynamic memory block not found: {block_name!r}")
-        version, values = block.snapshot(("mesh", "pca", "source", "viewport_mesh", "workpiece_frame_id"))
+        version, values = block.snapshot(("mesh", "pca", "source", "workpiece_frame_id"))
         mesh = values["mesh"]
-        viewport_mesh = values["viewport_mesh"]
         source = values["source"]
         workpiece_frame_id = values["workpiece_frame_id"]
         if mesh is None:
@@ -188,7 +187,7 @@ class ModelTransformModule:
             if np.max(np.abs(transform - np.eye(4))) < 1e-8:
                 if begin_commit is not None:
                     begin_commit()
-                result = ModelUpdated(block_name, source or block_name, version, mesh, viewport_mesh=viewport_mesh,
+                result = ModelUpdated(block_name, source or block_name, version, mesh,
                                       workpiece_frame_id=workpiece_frame_id, source_path=source_path)
                 if display is not None:
                     display.dispatch_result(result)
@@ -197,8 +196,6 @@ class ModelTransformModule:
             old_pca = values["pca"]
         mesh = mesh.copy()
         mesh.apply_transform(transform)
-        if viewport_mesh is not None:
-            viewport_mesh = viewport_mesh.transform(transform, inplace=False)
         if not history_action:
             pca = compute_pca(mesh)
         else:
@@ -214,10 +211,7 @@ class ModelTransformModule:
         if begin_commit is not None:
             begin_commit()
         with self._pose_history.commit_guard(block):
-            model_data = {"pca": pca, "mesh": mesh}
-            if viewport_mesh is not None:
-                model_data["viewport_mesh"] = viewport_mesh
-            new_version = block.set_if_version(version, model_data)
+            new_version = block.set_if_version(version, {"pca": pca, "mesh": mesh})
             if new_version is None:
                 raise RuntimeError("模型版本已变化，请重新选择并重试")
             if history_action:
@@ -238,8 +232,9 @@ class ModelTransformModule:
                             "version": new_version,
                             "error": str(exc),
                         })
-        result = ModelUpdated(block_name, source or block_name, new_version, mesh, bool(history_action), viewport_mesh,
-                              workpiece_frame_id, source_path)
+        result = ModelUpdated(block_name, source or block_name, new_version, mesh,
+                              restoring_pose=bool(history_action), workpiece_frame_id=workpiece_frame_id,
+                              source_path=source_path)
         # The published mesh is now immutable by convention; future operations copy it first.
         if display is not None:
             display.dispatch_result(result)

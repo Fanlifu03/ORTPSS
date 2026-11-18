@@ -146,7 +146,6 @@ def test_preview_operations_remain_disconnected():
 
 
 def test_log_filter_is_bounded_and_detach_blocks_queued_lines(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication
 
     from interaction.gui.log_panel import LogPanel

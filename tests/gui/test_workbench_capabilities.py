@@ -86,7 +86,6 @@ def test_workbench_capability_inventory_and_unavailable_commands(mode, monkeypat
 
 
 def test_sample_trajectory_table_is_read_only_and_resets(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QMainWindow
 
     from interaction.gui.panels.workbench_panels import WorkbenchPanels

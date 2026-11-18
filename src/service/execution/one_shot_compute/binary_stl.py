@@ -11,8 +11,8 @@ BINARY_STL_THRESHOLD_BYTES = 256 * 1024 * 1024
 CHUNK_TRIANGLES = 131_072
 
 
-def load_large_binary_stl(path: str | os.PathLike[str]) -> Any | None:
-    """Return a process=True trimesh mesh, or None if input is not supported."""
+def load_large_binary_stl(path: str | os.PathLike[str], digest: Any = None) -> Any | None:
+    """Return a process=True trimesh mesh, optionally hashing exact consumed bytes."""
     with open(path, "rb") as stream:
         size = os.fstat(stream.fileno()).st_size
         if size < BINARY_STL_THRESHOLD_BYTES or size < 84:
@@ -24,6 +24,9 @@ def load_large_binary_stl(path: str | os.PathLike[str]) -> Any | None:
         count = struct.unpack("<I", count_data)[0]
         if count == 0 or size != 84 + 50 * count:
             return None
+        if digest is not None:
+            digest.update(header)
+            digest.update(count_data)
         import numpy as np
         import trimesh
 
@@ -38,6 +41,8 @@ def load_large_binary_stl(path: str | os.PathLike[str]) -> Any | None:
             records = np.fromfile(stream, dtype=record_dtype, count=end - first)
             if len(records) != end - first:
                 raise OSError("binary STL was truncated while reading")
+            if digest is not None:
+                digest.update(memoryview(records).cast("B"))
             vertices[first:end] = records["vertices"]
             normals[first:end] = records["normal"]
             attributes[first:end] = records["attribute"]

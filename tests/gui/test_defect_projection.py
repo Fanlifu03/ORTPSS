@@ -17,7 +17,6 @@ def wait_for(app, predicate):
 
 
 def test_defect_layer_child_uses_real_mouse_activation(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -50,7 +49,6 @@ def test_defect_layer_child_uses_real_mouse_activation(monkeypatch):
     ("cylinder_scene.json", "cylinder.stl", 3, "valid"),
 ])
 def test_projection_and_stale_overlay(monkeypatch, tmp_path, scene_name, mesh_name, hit_count, contour_status):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import QSettings
     from PySide6.QtWidgets import QApplication
 

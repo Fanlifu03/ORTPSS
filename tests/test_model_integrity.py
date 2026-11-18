@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import threading
 from pathlib import Path
 import sys
@@ -168,55 +169,43 @@ def test_stl_service_keeps_same_named_models_separate_and_reimport_replaces(tmp_
         second = dynamic.get_block(second_name)
         assert first is not None and second is not None and first is not second
         assert not np.allclose(first.get("mesh").extents, second.get("mesh").extents)
+        original_sha256 = hashlib.sha256(first_path.read_bytes()).hexdigest()
+        assert first.get("mesh").metadata["source_sha256"] == original_sha256
 
         _write_box_stl(first_path, trimesh, (3, 1, 1))
         assert service.receive_signal("reimport-left", "stl_import", path=str(first_path))
         assert _wait_service_task(service, "reimport-left")["status"] == "succeeded"
         assert dynamic.get_block(first_name) is first
         np.testing.assert_allclose(first.get("mesh").extents, [3, 1, 1])
+        replacement_sha256 = hashlib.sha256(first_path.read_bytes()).hexdigest()
+        assert replacement_sha256 != original_sha256
+        assert first.get("mesh").metadata["source_sha256"] == replacement_sha256
         assert dynamic.get_block(second_name) is second
     finally:
         service.stop()
 
 
-@pytest.mark.parametrize("simplified_view", [False, True])
-def test_real_stl_pose_undo_redo_round_trip(tmp_path, monkeypatch, simplified_view):
+def test_real_stl_pose_undo_redo_round_trip(tmp_path):
     np = pytest.importorskip("numpy")
     trimesh = pytest.importorskip("trimesh")
     dynamic, service = _service_with_memory()
     path = tmp_path / "pose.stl"
     try:
-        if simplified_view:
-            pytest.importorskip("pyvista")
-            from service.execution.one_shot_compute import viewport_preview
-
-            monkeypatch.delenv("ORTPSS_FULL_RES_VIEWPORT", raising=False)
-            monkeypatch.setattr(viewport_preview, "_PREVIEW_THRESHOLD", 1)
-            trimesh.creation.uv_sphere(count=[84, 84]).export(path)
-        else:
-            _write_box_stl(path, trimesh, (1, 2, 3))
+        _write_box_stl(path, trimesh, (1, 2, 3))
         assert service.receive_signal("pose-import", "stl_import", path=str(path))
         assert _wait_service_task(service, "pose-import")["status"] == "succeeded"
         block_name = block_name_for(str(path))
         block = dynamic.get_block(block_name)
         original = block.get("mesh").vertices.copy()
-        preview = block.get("viewport_mesh")
-        if simplified_view:
-            assert 0 < preview.n_cells < len(block.get("mesh").faces)
-            preview_points = preview.points.copy()
         transform = np.eye(4)
         transform[:3, 3] = [4, -2, 1]
         assert service.receive_signal("pose-move", "model_transform", block_name=block_name, matrix=transform.ravel().tolist())
         assert _wait_service_task(service, "pose-move")["status"] == "succeeded"
         moved = block.get("mesh").vertices.copy()
         assert not np.allclose(original, moved)
-        if simplified_view:
-            np.testing.assert_allclose(block.get("viewport_mesh").points, preview_points + transform[:3, 3], atol=1e-6)
         assert service.receive_signal("pose-undo", "model.pose.undo", block_name=block_name)
         assert _wait_service_task(service, "pose-undo")["status"] == "succeeded"
         np.testing.assert_allclose(block.get("mesh").vertices, original, atol=1e-12)
-        if simplified_view:
-            np.testing.assert_allclose(block.get("viewport_mesh").points, preview_points, atol=1e-6)
         assert service.receive_signal("pose-redo", "model.pose.redo", block_name=block_name)
         assert _wait_service_task(service, "pose-redo")["status"] == "succeeded"
         np.testing.assert_allclose(block.get("mesh").vertices, moved)

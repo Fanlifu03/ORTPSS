@@ -13,7 +13,6 @@ class ModelUpdated:
     version: int
     mesh: Any
     restoring_pose: bool = False
-    viewport_mesh: Any | None = None
     workpiece_frame_id: str | None = None
     source_path: str | None = None
 

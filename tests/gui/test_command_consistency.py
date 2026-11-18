@@ -141,7 +141,6 @@ def test_same_basename_source_is_ambiguous_but_block_identity_is_exact():
 
 @pytest.mark.parametrize("action_id", ["import.workpiece", "model.transform"])
 def test_accepted_model_command_can_be_finalized_without_pending_leak(monkeypatch, action_id):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
     from interaction.gui.panels.workbench_panels import WorkbenchPanels
     from interaction.gui.workbench_controller import WorkbenchController
@@ -230,7 +229,6 @@ def test_restore_other_model_does_not_reset_current_gizmo_handles():
 
 
 def test_resource_snapshot_removal_clears_live_selection(monkeypatch):
-    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtWidgets import QApplication, QLabel, QMainWindow
     from core.contracts.ui_messages import ResourceSnapshot
     from interaction.gui.panels.workbench_panels import WorkbenchPanels
