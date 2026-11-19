@@ -24,6 +24,8 @@ def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl
     view._act_import_stl = action
     view._file_dialog = dialog
     view._controller = controller
+    task_dock = Mock()
+    view._workbench_docks = {"view.tasks": task_dock}
     view._on_import_stl = MainWindow._on_import_stl.__get__(view)
 
     MainWindow._connect_actions(view)
@@ -32,6 +34,8 @@ def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl
 
     dialog.get_open_paths.assert_called_once_with(kind="stl", title="导入 STL 模型（可多选）")
     assert controller.submit.call_args_list == [call("import.workpiece", {"path": path}) for path in paths]
+    task_dock.show.assert_called_once_with()
+    task_dock.raise_.assert_called_once_with()
 
 
 def test_import_menu_action_with_empty_selection_submits_nothing(monkeypatch):

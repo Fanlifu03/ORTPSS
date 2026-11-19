@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import os
 import struct
-from typing import Any
+from typing import Any, Callable
 
 
 BINARY_STL_THRESHOLD_BYTES = 256 * 1024 * 1024
 CHUNK_TRIANGLES = 131_072
 
 
-def load_large_binary_stl(path: str | os.PathLike[str], digest: Any = None) -> Any | None:
+def load_large_binary_stl(
+    path: str | os.PathLike[str], digest: Any = None,
+    *, on_progress: Callable[[float], None] | None = None,
+) -> Any | None:
     """Return a process=True trimesh mesh, optionally hashing exact consumed bytes."""
     with open(path, "rb") as stream:
         size = os.fstat(stream.fileno()).st_size
@@ -46,6 +49,8 @@ def load_large_binary_stl(path: str | os.PathLike[str], digest: Any = None) -> A
             vertices[first:end] = records["vertices"]
             normals[first:end] = records["normal"]
             attributes[first:end] = records["attribute"]
+            if on_progress is not None:
+                on_progress(end / count)
 
     metadata = {}
     try:

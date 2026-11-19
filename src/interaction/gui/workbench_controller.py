@@ -309,6 +309,10 @@ class WorkbenchController(QObject):
 
     def record_projection_target(self, block, source, revision, frame_id, source_path) -> None:
         entity = self.state.entities[f"live:{block}"]
+        old_frame_id = entity.get("workpiece_frame_id")
+        if old_frame_id is not None and old_frame_id != frame_id:
+            self._projection_session.discard_scene_for_model(old_frame_id)
+        entity["workpiece_frame_id"] = frame_id
         entity["projection_target"] = (block, source, revision, frame_id, source_path)
         self._projection_session._sync_projection_target()
 
@@ -327,8 +331,10 @@ class WorkbenchController(QObject):
     def remove_live_model(self, block: str) -> None:
         self._pose_history.pop(block, None)
         entity_id = f"live:{block}"
-        if self.state.entities.pop(entity_id, None) is None:
+        entity = self.state.entities.pop(entity_id, None)
+        if entity is None:
             return
+        self._projection_session.discard_scene_for_model(entity.get("workpiece_frame_id"))
         self._tree.set_entities(list(self.state.entities.values()))
         self.select(None if self.state.selected_id == entity_id else self.state.selected_id)
 

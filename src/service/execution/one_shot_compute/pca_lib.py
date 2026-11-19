@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Callable
 
 from core.geometry.pca_transform import pca_to_transform as pca_to_transform
 
@@ -20,19 +20,32 @@ _CHUNKED_PCA_VERTEX_THRESHOLD = 250_000
 _PCA_CHUNK_SIZE = 65_536
 
 
-def compute_pca(mesh: Any) -> dict | None:
+def compute_pca(mesh: Any, *, on_progress: Callable[[float], None] | None = None) -> dict | None:
     """顶点协方差 PCA：特征分解得主轴方向、各轴方差与质心。
 
     返回 {"center": 质心, "axes": [主轴方向...]（方差降序）,
     "values": [各轴方差...]（降序）}；退化网格（顶点不足等）返回 None。
     """
+    callback_error = False
+
+    def notify(progress: float) -> None:
+        nonlocal callback_error
+        if on_progress is None:
+            return
+        try:
+            on_progress(progress)
+        except BaseException:
+            callback_error = True
+            raise
+
     try:
         import numpy as np
 
         vertices = np.asarray(mesh.vertices)
-        if vertices.shape[0] < 3:
+        vertex_count = vertices.shape[0]
+        if vertex_count < 3:
             return None
-        if len(vertices) <= _CHUNKED_PCA_VERTEX_THRESHOLD:
+        if vertex_count <= _CHUNKED_PCA_VERTEX_THRESHOLD:
             vertices = np.asarray(vertices, dtype=np.float64)
             center = vertices.mean(axis=0)
             centered = vertices - center
@@ -42,15 +55,19 @@ def compute_pca(mesh: Any) -> dict | None:
             # Two-pass centered covariance, bounded temporary storage.
             center = np.zeros(3, dtype=np.float64)
             for start in range(0, len(vertices), _PCA_CHUNK_SIZE):
-                center += np.asarray(vertices[start:start + _PCA_CHUNK_SIZE], dtype=np.float64).sum(axis=0)
-            center /= len(vertices)
+                end = min(start + _PCA_CHUNK_SIZE, vertex_count)
+                center += np.asarray(vertices[start:end], dtype=np.float64).sum(axis=0)
+                notify(end / (2 * vertex_count))
+            center /= vertex_count
             covariance = np.zeros((3, 3), dtype=np.float64)
             residual = np.zeros(3, dtype=np.float64)
             for start in range(0, len(vertices), _PCA_CHUNK_SIZE):
-                chunk = np.asarray(vertices[start:start + _PCA_CHUNK_SIZE], dtype=np.float64) - center
+                end = min(start + _PCA_CHUNK_SIZE, vertex_count)
+                chunk = np.asarray(vertices[start:end], dtype=np.float64) - center
                 residual += chunk.sum(axis=0)
                 covariance += chunk.T @ chunk
-            covariance = (covariance - np.outer(residual, residual) / len(vertices)) / (len(vertices) - 1)
+                notify((vertex_count + end) / (2 * vertex_count))
+            covariance = (covariance - np.outer(residual, residual) / vertex_count) / (vertex_count - 1)
         values, vectors = np.linalg.eigh(covariance)
         order = np.argsort(values)[::-1]  # eigh 升序 -> 主成分在前
         return {
@@ -59,4 +76,6 @@ def compute_pca(mesh: Any) -> dict | None:
             "values": values[order].tolist(),
         }
     except Exception:  # noqa: BLE001 — 退化网格 / 数值异常
+        if callback_error:
+            raise
         return None

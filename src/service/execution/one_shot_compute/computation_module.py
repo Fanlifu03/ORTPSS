@@ -61,11 +61,13 @@ class ComputationModule:
         *args: Any,
         on_progress: Callable[[str, float], None] | None = None,
         on_error: Callable[[str, BaseException], None] | None = None,
+        inject_progress: bool = False,
         **kwargs: Any,
     ) -> Future:
         """异步执行一次性计算任务。
 
-        任务包装：起始进度 0.0，完成进度 1.0；异常经错误回调回传。
+        任务包装：起始进度 0.0，成功后 1.0；opt-in 任务可注入 report_progress
+        上报中间值，异常经错误回调回传。
         """
         with self._lock:
             tp = self._tp
@@ -73,18 +75,25 @@ class ComputationModule:
             raise RuntimeError("thread processor is not running")
 
         def _task() -> Any:
-            if on_progress is not None:
-                on_progress(task_id, 0.0)
+            def report_progress(progress: float) -> None:
+                if on_progress is not None:
+                    on_progress(task_id, progress)
+                self._dispatch_progress(task_id, progress)
+
             try:
-                result = fn(*args, **kwargs)
+                if inject_progress:
+                    report_progress(0.0)
+                    result = fn(*args, report_progress=report_progress, **kwargs)
+                else:
+                    if on_progress is not None:
+                        on_progress(task_id, 0.0)
+                    result = fn(*args, **kwargs)
             except BaseException as e:  # noqa: BLE001
                 if on_error is not None:
                     on_error(task_id, e)
                 self._dispatch_error(task_id, e)
                 raise
-            if on_progress is not None:
-                on_progress(task_id, 1.0)
-            self._dispatch_progress(task_id, 1.0)
+            report_progress(1.0)
             return result
 
         return tp.submit(_task)

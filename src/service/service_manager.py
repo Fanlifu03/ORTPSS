@@ -521,6 +521,11 @@ class ServiceManager:
             with self._lock:
                 self._tasks[task_id]["allocated_here"] = True
                 self._resource_revision += 1
+
+        def check_cancelled() -> None:
+            if self.is_cancelled(task_id):
+                raise CancelledError()
+
         return self._stl_import.run(
             self._requester,
             task_id,
@@ -528,6 +533,7 @@ class ServiceManager:
             block_name=block,
             on_progress=self._report_long_task_progress,
             begin_commit=lambda: self._begin_commit(task_id),
+            check_cancelled=check_cancelled,
         )
 
     def _handle_simulation_start(

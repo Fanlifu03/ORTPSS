@@ -103,6 +103,13 @@ def test_projection_and_stale_overlay(monkeypatch, tmp_path, scene_name, mesh_na
         controller._edit_projection_annotation("surface_projection_0")
         assert dialog.isVisible()  # Explicit child activation opens the existing annotation editor.
 
+        unrelated_path = str(asset.with_name("unrelated.stl"))
+        controller.record_live_model(unrelated_path, "unrelated")
+        controller.record_projection_target("unrelated", "unrelated.stl", 1, "unrelated-frame", unrelated_path)
+        controller.remove_live_model("unrelated")
+        assert dialog._scene is not None
+        assert controller._layers.defects.topLevelItemCount() == 2
+
         dialog.table.item(0, 5).setText("-1")
         assert not added
         assert controller._layers.defects.topLevelItem(0).childCount() == hit_count
@@ -124,17 +131,129 @@ def test_projection_and_stale_overlay(monkeypatch, tmp_path, scene_name, mesh_na
         assert not added and not dialog.project.isEnabled()
         assert "已失效" in dialog.status.text()
         assert controller._layers._empty.text() == controller._layer_state
-        assert dialog.load_scene(manifest)
+        assert not dialog.load_scene(manifest)
+        assert dialog._scene is None
         assert not dialog.project.isEnabled()
 
         controller.submit(RESOURCE_RELEASE_ACTION, {"block": block})
         wait_for(app, lambda: controller._projection_target() is None)
+        assert controller._projection_dialog is None
+        assert controller._layers.defects.topLevelItemCount() == 0
+        assert "未载入缺陷场景" in controller._layers._empty.text()
         controller.submit("import.workpiece", {"path": str(asset)})
         wait_for(app, lambda: controller._projection_target() is not None)
+        assert controller._projection_dialog is None
+        assert controller._layers.defects.topLevelItemCount() == 0
+        assert "尚未载入缺陷场景" in controller._layers._empty.text()
         assert controller._projection_target()[2] == revision
         assert controller._projection_target()[3] != frame
         controller.handle_result(original)
         assert not added
+    finally:
+        window.close()
+        app.processEvents()
+        context.throttle.stop()
+        context.svc.stop()
+        context.log_svc.close()
+
+
+def test_projection_state_is_isolated_by_workpiece_frame(monkeypatch, tmp_path):
+    from PySide6.QtCore import QSettings
+    from PySide6.QtWidgets import QApplication, QFileDialog
+
+    from core.contracts.ui_messages import DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, RESOURCE_RELEASE_ACTION
+    from interaction.gui import main_window
+    from interaction.gui.defect_projection_dialog import DefectProjectionDialog, SAMPLE_SCENE
+    from interaction.gui.preview_window_session import create_workbench_window
+    from main import build_app_context
+
+    settings = QSettings(str(tmp_path / "workbench.ini"), QSettings.Format.IniFormat)
+    monkeypatch.setattr(main_window, "QSettings", lambda *_: settings)
+    app = QApplication.instance() or QApplication([])
+    context = build_app_context(max_workers=2)
+    window = create_workbench_window(context, mode="normal")
+    controller = window._controller
+    try:
+        plane = SAMPLE_SCENE.with_name("plane.stl")
+        cylinder = SAMPLE_SCENE.with_name("cylinder.stl")
+        controller.submit("import.workpiece", {"path": str(plane)})
+        wait_for(app, lambda: controller._projection_target() is not None)
+        plane_block, _name, _revision, plane_frame, plane_path = controller._projection_target()
+        assert Path(plane_path) == plane
+        window._action_registry.actions[DEFECT_PROJECT_ACTION].trigger()
+        plane_dialog = controller._projection_dialog
+        assert plane_dialog.load_scene(SAMPLE_SCENE.with_name("scene.json"))
+        plane_dialog.project.click()
+        wait_for(app, lambda: controller._projection_result is not None and plane_dialog.project.isEnabled())
+        plane_result = controller._projection_result
+        assert plane_result.workpiece_frame_id == plane_frame
+        assert controller._layers.defects.topLevelItemCount() == 2
+
+        controller.submit("import.workpiece", {"path": str(cylinder)})
+        wait_for(app, lambda: controller._projection_target() is not None
+                 and controller._projection_target()[3] != plane_frame)
+        cylinder_block, _name, _revision, cylinder_frame, cylinder_path = controller._projection_target()
+        assert Path(cylinder_path) == cylinder
+        assert controller._layers.defects.topLevelItemCount() == 0
+        with monkeypatch.context() as chooser:
+            chooser.setattr(DefectProjectionDialog, "choose_scene", lambda self: self.load_scene(SAMPLE_SCENE))
+            window._action_registry.actions[DEFECT_IMPORT_ACTION].trigger()
+        cylinder_dialog = controller._projection_dialog
+        assert cylinder_dialog._scene is None
+        assert controller._layers.defects.topLevelItemCount() == 0
+        assert "未载入缺陷场景" in controller._layers._empty.text()
+
+        assert cylinder_dialog.load_scene(SAMPLE_SCENE.with_name("cylinder_scene.json"))
+        cylinder_dialog.project.click()
+        wait_for(app, lambda: controller._projection_result is not None and cylinder_dialog.project.isEnabled())
+        cylinder_result = controller._projection_result
+        assert cylinder_result.workpiece_frame_id == cylinder_frame
+        assert controller._layers.defects.topLevelItemCount() == 2
+
+        controller.select_live_model(plane_block)
+        assert controller._projection_result == plane_result
+        assert controller._layers.defects.topLevelItemCount() == 2
+        controller.select_live_model(cylinder_block)
+        assert controller._projection_result == cylinder_result
+        assert controller._layers.defects.topLevelItemCount() == 2
+
+        controller.select_live_model(plane_block)
+        plane_scene = plane_dialog._scene
+        with monkeypatch.context() as chooser:
+            chooser.setattr(QFileDialog, "getOpenFileName", lambda *args, **kwargs: (
+                str(SAMPLE_SCENE.with_name("cylinder_scene.json")), "JSON (*.json)"))
+            assert not plane_dialog.choose_scene()
+        assert "不匹配" in plane_dialog.status.text()
+
+        with monkeypatch.context() as chooser:
+            def switch_during_file_picker(*args, **kwargs):
+                controller.select_live_model(cylinder_block)
+                return str(SAMPLE_SCENE.with_name("scene.json")), "JSON (*.json)"
+
+            chooser.setattr(QFileDialog, "getOpenFileName", switch_during_file_picker)
+            plane_dialog.choose_scene()
+        assert controller._projection_result == cylinder_result
+        assert plane_dialog._scene is plane_scene
+        assert controller._layers.defects.topLevelItemCount() == 2
+        controller.select_live_model(plane_block)
+        assert controller._projection_result == plane_result
+        assert plane_dialog._scene is plane_scene
+        controller.select_live_model(cylinder_block)
+        assert controller._projection_result == cylinder_result
+
+        controller.submit(RESOURCE_RELEASE_ACTION, {"block": plane_block})
+        wait_for(app, lambda: f"live:{plane_block}" not in controller.state.entities)
+        assert controller._projection_result == cylinder_result
+        assert cylinder_dialog._scene is not None
+        assert controller._layers.defects.topLevelItemCount() == 2
+
+        controller.submit("import.workpiece", {"path": str(plane)})
+        wait_for(app, lambda: controller._projection_target() is not None
+                 and controller._projection_target()[3] not in (plane_frame, cylinder_frame))
+        assert controller._layers.defects.topLevelItemCount() == 0
+        controller.handle_result(plane_result)
+        assert controller._layers.defects.topLevelItemCount() == 0
+        assert controller._projection_result is None
     finally:
         window.close()
         app.processEvents()

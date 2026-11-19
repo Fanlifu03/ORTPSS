@@ -578,6 +578,10 @@ class MainWindow(QMainWindow):
         paths = self._file_dialog.get_open_paths(kind="stl", title="导入 STL 模型（可多选）")
         if not paths:
             return
+        task_dock = self._workbench_docks.get("view.tasks")
+        if task_dock is not None:
+            task_dock.show()
+            task_dock.raise_()
         for path in paths:
             self._controller.submit("import.workpiece", {"path": path})
 

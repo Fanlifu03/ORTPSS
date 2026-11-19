@@ -95,6 +95,8 @@ class StlImportModule:
         on_progress: Callable[[str, float], None] | None = None,
         on_error: Callable[[str, BaseException], None] | None = None,
         begin_commit: Callable[[], None] | None = None,
+        *,
+        check_cancelled: Callable[[], None] | None = None,
     ) -> Future | None:
         """导入 STL：在一次性计算中异步解析、直写、显示回传。
 
@@ -126,8 +128,10 @@ class StlImportModule:
             path,
             block_name,
             begin_commit,
+            check_cancelled,
             on_progress=on_progress,
             on_error=on_error,
+            inject_progress=True,
         )
         if self._log_service is not None:
             self._log_service(
@@ -148,6 +152,8 @@ class StlImportModule:
     def _import_job(
         self, requester: str, path: str, block_name: str,
         begin_commit: Callable[[], None] | None = None,
+        check_cancelled: Callable[[], None] | None = None,
+        *, report_progress: Callable[[float], None] | None = None,
     ) -> Any:
         """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。
 
@@ -166,6 +172,24 @@ class StlImportModule:
 
         from .binary_stl import load_large_binary_stl
         from .pca_lib import compute_pca
+
+        binary_read_weight = 0.25
+        parse_end = 0.98
+        pca_end = 0.99
+        last_progress = 0.0
+
+        def advance(
+            progress: float, *, minimum_step: float = 0.01, milestone: bool = False,
+        ) -> None:
+            nonlocal last_progress
+            if check_cancelled is not None:
+                check_cancelled()
+            progress = max(last_progress, min(0.99, float(progress)))
+            if progress <= last_progress or (not milestone and progress - last_progress < minimum_step):
+                return
+            last_progress = progress
+            if report_progress is not None:
+                report_progress(progress)
 
         with self._lock:
             manager = self._dyn_mgr
@@ -189,7 +213,10 @@ class StlImportModule:
                 del data
             if mesh is None:
                 stream_digest = hashlib.sha256()
-                mesh = load_large_binary_stl(source_path, digest=stream_digest)
+                mesh = load_large_binary_stl(
+                    source_path, digest=stream_digest,
+                    on_progress=lambda fraction: advance(binary_read_weight * fraction, milestone=fraction == 1.0),
+                )
                 chunked_binary = mesh is not None
                 if chunked_binary:
                     input_sha256 = stream_digest.hexdigest()
@@ -201,8 +228,15 @@ class StlImportModule:
             mesh = (
                 trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
             )
+        advance(parse_end, milestone=True)
         parsed = perf_counter()
-        pca = compute_pca(mesh)
+        pca = compute_pca(
+            mesh,
+            on_progress=lambda fraction: advance(
+                parse_end + (pca_end - parse_end) * fraction, minimum_step=0.002,
+            ),
+        )
+        advance(pca_end, milestone=True)
         pca_done = perf_counter()
         # 处理结果落地：写入前校验许可（第二道闸门），经线程处理器直写
         with self._lock:

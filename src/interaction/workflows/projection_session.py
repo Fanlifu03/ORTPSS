@@ -24,6 +24,9 @@ class ProjectionSessionCoordinator:
         self._status = status
         self._projection_available = capability
         self.dialog = None
+        self._dialogs = {}
+        self._results = {}
+        self._active_target = None
         self.request = None
         self.result = None
         self.layer_state = "当前未选择工件，也未载入缺陷场景。"
@@ -60,17 +63,48 @@ class ProjectionSessionCoordinator:
 
     def _sync_projection_target(self) -> None:
         target = self.target()
-        if target is None:
-            self._set_layer_state("当前未选择可贴面的工件。载入缺陷场景后，状态会显示在此处。")
-        elif self.dialog is None or self.dialog._scene is None:
-            self._set_layer_state(f"已选择工件：{target[1]}。尚未载入缺陷场景。")
-        elif self.result is None:
-            self._set_layer_state(f"缺陷场景已载入（{len(self.dialog._scene.get('annotations', []))} 个标注），尚未完成贴面计算。")
-        if self.dialog is None:
+        if target == self._active_target:
             return
-        if target != self.dialog.target:
-            self._invalidate_projection()
-            self.dialog.set_target(target)
+        self._stop_projection_request()
+        if self.dialog is not None:
+            self.dialog.set_active(False)
+            self.dialog.set_busy(False)
+            if target is None or self._active_target is None or target[3] != self._active_target[3]:
+                self.dialog.hide()
+        self._viewport.clear_projection()
+        self._active_target = target
+        self.dialog = self.result = None
+        if target is None:
+            self._layers.set_defect_annotations()
+            self._set_layer_state("当前未选择工件，也未载入缺陷场景。")
+            return
+        frame_id = target[3]
+        dialog = self._dialogs.get(frame_id)
+        if dialog is not None and dialog.target != target:
+            self._results.pop(frame_id, None)
+            dialog.clear_scene()
+            dialog.set_target(target)
+            dialog.set_status("贴面结果已失效，请载入当前版本场景")
+        self.dialog = dialog
+        self.result = self._results.get(frame_id)
+        if self.dialog is not None:
+            self.dialog.set_active(True)
+        if self.result is not None and not (
+            self.result.project_id == self.state.project_id
+            and self.result.ui_generation == self.state.generation
+            and (self.result.block, self.result.mesh_revision, self.result.workpiece_frame_id)
+            == (target[0], target[2], target[3])
+        ):
+            self._results.pop(frame_id, None)
+            self.result = None
+        if self.dialog is not None and self.result is not None:
+            self._render_projection(self.result, announce=False)
+        elif self.dialog is not None and self.dialog._scene is not None:
+            self._populate_defect_layers(None)
+            self._set_layer_state(f"缺陷场景已载入（{len(self.dialog._scene.get('annotations', []))} 个标注），尚未完成贴面计算。")
+        else:
+            self._layers.set_defect_annotations()
+            self._set_layer_state(f"已选择工件：{target[1]}。尚未载入缺陷场景。")
 
     def _set_layer_state(self, message: str) -> None:
         self.layer_state = message
@@ -78,24 +112,48 @@ class ProjectionSessionCoordinator:
             self._layers.set_empty_message(message)
 
     def _on_defect_scene_loaded(self, scene: dict) -> None:
+        if self.dialog is None or self._active_target is None:
+            return
         self._submit_command(DEFECT_IMPORT_ACTION, {"scene": scene})
-        target = self.target()
-        if target is None:
-            self._set_layer_state(f"缺陷场景已载入（{len(scene.get('annotations', []))} 个标注），当前未选择工件。")
-        else:
-            self._set_layer_state(f"缺陷场景已载入（{len(scene.get('annotations', []))} 个标注），尚未完成贴面计算。")
+        self._set_layer_state(f"缺陷场景已载入（{len(scene.get('annotations', []))} 个标注），尚未完成贴面计算。")
+
+    def discard_scene_for_model(self, frame_id) -> None:
+        if frame_id is None:
+            return
+        dialog = self._dialogs.pop(frame_id, None)
+        self._results.pop(frame_id, None)
+        if self._active_target is not None and self._active_target[3] == frame_id:
+            self._stop_projection_request()
+            self._active_target = None
+            self.dialog = self.result = None
+            self._viewport.clear_projection()
+            self._layers.set_defect_annotations()
+            self._set_layer_state("当前未选择工件，也未载入缺陷场景。")
+        if dialog is not None:
+            dialog.set_active(False)
+            dialog.clear_scene()
+            dialog.close()
+            dialog.deleteLater()
 
     def _open_projection(self, action) -> None:
         if not self._projection_available(action):
             return
+        self._sync_projection_target()
+        if self._active_target is None:
+            self._set_layer_state("请先选择可贴面的工件。")
+            return
         if self.dialog is None:
             from ..gui.defect_projection_dialog import DefectProjectionDialog
 
-            self.dialog = DefectProjectionDialog(self._window)
-            self.dialog.scene_loaded.connect(self._on_defect_scene_loaded)
-            self.dialog.inputs_changed.connect(self._projection_inputs_changed)
-            self.dialog.projection_requested.connect(self._submit_projection)
-        self._sync_projection_target()
+            dialog = DefectProjectionDialog(self._window)
+            dialog.set_target(self._active_target)
+            dialog.set_active(True)
+            frame_id = self._active_target[3]
+            self._dialogs[frame_id] = dialog
+            self.dialog = dialog
+            dialog.scene_loaded.connect(lambda scene, d=dialog: self._on_defect_scene_loaded(scene) if self.dialog is d else None)
+            dialog.inputs_changed.connect(lambda d=dialog: self._projection_inputs_changed() if self.dialog is d else None)
+            dialog.projection_requested.connect(lambda scene, d=dialog: self._submit_projection(scene) if self.dialog is d else None)
         dialog = self.dialog
         dialog.show()
         dialog.raise_()
@@ -117,6 +175,8 @@ class ProjectionSessionCoordinator:
             self._submit_command(DEFECT_PROJECT_ACTION, intent.to_payload())
 
     def _projection_inputs_changed(self) -> None:
+        if self.dialog is None or not self.dialog._scene:
+            return
         self._invalidate_projection("标注或相机已更改。请重新计算贴面。")
         self._set_layer_state("标注或相机已更改，贴面结果已失效。请重新计算。")
 
@@ -124,17 +184,9 @@ class ProjectionSessionCoordinator:
         self._invalidate_projection("贴面任务超时。请重新计算。")
 
     def _invalidate_projection(self, status=None, *, cancel=True) -> None:
-        request, self.request = self.request, None
-        if request is not None:
-            self._drop_pending(request)
-        if request is not None:
-            if cancel and self.result is None:
-                payload = self._projection_use_case.cancel_payload(request)
-                if payload is not None:
-                    self._submit_command(TASK_CANCEL_ACTION, payload)
-            else:
-                self._projection_use_case.forget(request)
-        self._projection_timeout.stop()
+        self._stop_projection_request(cancel=cancel)
+        if self._active_target:
+            self._results.pop(self._active_target[3], None)
         self.result = None
         self._viewport.clear_projection()
         scene = self.dialog._scene if self.dialog is not None else None
@@ -149,10 +201,28 @@ class ProjectionSessionCoordinator:
                 if "失效" in status or "更改" in status:
                     self._set_layer_state(f"贴面结果已失效：{status}")
 
+    def _stop_projection_request(self, *, cancel=True) -> None:
+        request, self.request = self.request, None
+        if request is not None:
+            self._drop_pending(request)
+        if request is not None:
+            if cancel and self.result is None:
+                payload = self._projection_use_case.cancel_payload(request)
+                if payload is not None:
+                    self._submit_command(TASK_CANCEL_ACTION, payload)
+            else:
+                self._projection_use_case.forget(request)
+        self._projection_timeout.stop()
+
     def close_projection(self) -> None:
         self._invalidate_projection()
-        if self.dialog is not None:
-            self.dialog.close()
+        for dialog in self._dialogs.values():
+            dialog.set_active(False)
+            dialog.close()
+            dialog.deleteLater()
+        self._dialogs.clear()
+        self._results.clear()
+        self.dialog = self.result = self._active_target = None
 
     def _show_projection(self, message: SurfaceProjectionUpdated) -> None:
         target = self.target()
@@ -164,7 +234,11 @@ class ProjectionSessionCoordinator:
         if self._projection_use_case.accept_result(message).status != "accepted":
             return
         self.result = message
+        self._results[target[3]] = message
         self._projection_timeout.stop()
+        self._render_projection(message)
+
+    def _render_projection(self, message: SurfaceProjectionUpdated, *, announce=True):
         result = message.result
         points, contours = result["points"], result["contours"]
         hit = sum(point["status"] == "hit" for point in points)
@@ -182,7 +256,8 @@ class ProjectionSessionCoordinator:
         self._set_layer_state(f"贴面已完成 · 点命中 {hit}/{len(points)} · 轮廓 {len(contours)}。")
         self.dialog.set_status(summary, details)
         self._populate_defect_layers(result)
-        self._status(summary)
+        if announce:
+            self._status(summary)
 
     def _populate_defect_layers(self, result):
         points = result["points"] if result else []

@@ -31,6 +31,7 @@ class DefectProjectionDialog(QDialog):
         self._scene = None
         self._bound_target = None
         self._target = None
+        self._active = True
         self._image = QPixmap()
         self._editing = False
         self._busy = False
@@ -107,6 +108,24 @@ class DefectProjectionDialog(QDialog):
     def target(self):
         return self._target
 
+    def clear_scene(self):
+        """Clear the loaded scene and all UI state derived from it."""
+        self._editing = True
+        self._scene = None
+        self._bound_target = None
+        self._image = QPixmap()
+        self.table.setRowCount(0)
+        self.intrinsics.clear()
+        self.extrinsics.clear()
+        self.image.setPixmap(QPixmap())
+        self.image.setText('载入场景后显示原图')
+        self._editing = False
+        self.set_status("请导入配套 STL，并载入与当前网格版本匹配的场景。")
+        self._sync_button()
+
+    def set_active(self, active: bool):
+        self._active = bool(active)
+
     def set_target(self, target):
         """Target is (block, source, revision, frame_id, source_path)."""
         if self._target == target and target is not None:
@@ -126,11 +145,14 @@ class DefectProjectionDialog(QDialog):
         self.project.setEnabled(self._bound_target is not None and self._bound_target == self._target and not self._busy)
 
     def choose_scene(self):
+        target = self._target
         filename, _ = QFileDialog.getOpenFileName(self, "选择缺陷场景", "", "场景 JSON (*.json)")
-        if filename:
+        if filename and self._active and self._target == target:
             self.load_scene(Path(filename))
 
     def load_scene(self, path):
+        if not self._active:
+            return False
         try:
             path = Path(path)
             scene = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -149,7 +171,22 @@ class DefectProjectionDialog(QDialog):
             self.set_status(f"载入失败 · {error}")
             return False
 
+        # A real scene is usable only for the currently selected workpiece
+        # revision. Keep the existing scene intact when this check fails.
+        target = self._target
+        if target is None:
+            self.set_status("未选择工件。请先选择工件，再载入与其网格版本匹配的场景。")
+            return False
+        target_path = Path(target[4]).resolve() if target[4] else None
+        if target_path != mesh_path:
+            self.set_status("场景关联的 STL 路径与当前工件不匹配，请选择正确工件的场景。")
+            return False
+        if target[2] != revision:
+            self.set_status(f"场景网格版本与当前工件不匹配（场景 {revision}，当前 {target[2]}），请载入当前版本场景。")
+            return False
+
         self._scene, self._image = scene, pixmap
+        self._bound_target = target
         self._editing = True
         self.table.setRowCount(0)
         for annotation in scene["annotations"]:
@@ -164,15 +201,10 @@ class DefectProjectionDialog(QDialog):
         self.intrinsics.setText(json.dumps(scene["camera"]["K"]))
         self.extrinsics.setText(json.dumps(scene["camera"]["T_camera_from_workpiece"]))
         self._editing = False
+        self._sync_button()
         self.inputs_changed.emit()
         self.scene_loaded.emit(scene)
-        target = self._target
-        target_path = Path(target[4]) if target and target[4] else None
-        mesh_matches = target and mesh_path is not None and target_path == mesh_path
-        self._bound_target = target if mesh_matches and target[2] == revision else None
-        self._sync_button()
-        self.set_status("已载入照片与标注。" if self._bound_target else
-                        f"已载入照片。请选择场景对应的 STL 和网格版本 {revision}，然后重新载入场景。")
+        self.set_status("已载入照片与标注。")
         self._redraw()
         return True
 

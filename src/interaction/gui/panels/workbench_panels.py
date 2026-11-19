@@ -318,12 +318,20 @@ class TaskPanel(QWidget):
             for row, task in enumerate(tasks):
                 status = task["status"]
                 progress = task.get("progress")
+                live_import = task.get("source") == "live" and task.get("action_id") == "import.workpiece"
+                if live_import:
+                    display_progress = progress if progress is not None else 0.0
+                    if status == "succeeded":
+                        display_progress = 1.0
+                    progress_text = f"{max(0, min(100, int(display_progress * 100)))}%"
+                else:
+                    progress_text = "—" if progress is None else f"{progress:.0%}"
                 values = (
                     task.get("task_id", task.get("request_id")), task["action_id"],
                     {"queued": "排队", "running": "运行", "cancelling": "取消中",
                      "succeeded": "成功", "failed": "失败", "cancelled": "已取消",
                      "stale": "已过期"}.get(status, status),
-                    "—" if progress is None else f"{progress:.0%}",
+                    progress_text,
                     "样例数据" if task["source"] == "sample" else "正常数据",
                     task["message"] or task.get("block") or "",
                 )

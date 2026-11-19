@@ -78,7 +78,11 @@ def test_gui_import_multiselect_submits_one_command_per_path():
     view._file_dialog = Mock()
     view._file_dialog.get_open_paths.return_value = ["one.stl", "two.stl"]
     view._controller = controller
+    task_dock = Mock()
+    view._workbench_docks = {"view.tasks": task_dock}
     MainWindow._on_import_stl(view)
+    task_dock.show.assert_called_once_with()
+    task_dock.raise_.assert_called_once_with()
     assert controller.submit.call_args_list == [
         call("import.workpiece", {"path": "one.stl"}),
         call("import.workpiece", {"path": "two.stl"}),
