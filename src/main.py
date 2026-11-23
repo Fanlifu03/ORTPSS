@@ -298,9 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         from PySide6.QtWidgets import QApplication
 
-        from interaction.gui.preview_directory import PreviewDirectory
-        from interaction.gui.preview_window_session import PreviewWindowSession, create_workbench_window
-        from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR
+        from interaction.gui.preview_window_session import create_workbench_window
 
         app = QApplication([sys.argv[0]])
         app.setApplicationName("ORTPSS")
@@ -314,17 +312,19 @@ def main(argv: list[str] | None = None) -> int:
             vtk_cpu = _vtk_cpu_backend()
         except ImportError:
             vtk_cpu = {"vtk_backend": "unavailable"}
-        preview_directory = PreviewDirectory(DEFAULT_PREVIEW_DATA_DIR)
-        preview = PreviewWindowSession(
-            lambda: build_preview_context(lambda: preview_directory.path), preview_directory,
-        )
         if args.ui_preview:
+            from interaction.gui.preview_directory import PreviewDirectory
+            from interaction.gui.preview_window_session import PreviewWindowSession
+            from service.preview_scene_reader import DEFAULT_PREVIEW_DATA_DIR
+
+            preview_directory = PreviewDirectory(DEFAULT_PREVIEW_DATA_DIR)
+            preview = PreviewWindowSession(
+                lambda: build_preview_context(lambda: preview_directory.path), preview_directory,
+            )
             window, ctx = preview.open()
         else:
             ctx = build_app_context(max_workers=workers)
             window = create_workbench_window(ctx, mode="normal")
-            window.preview_requested.connect(preview.open)
-            window.workbench_closed.connect(preview.close)
             window.show()
         ctx.log_svc.info(
             "runtime_parallelism", logical_cpus=cpus, service_workers=0 if args.ui_preview else workers,

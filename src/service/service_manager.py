@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import threading
+from functools import partial
 from copy import deepcopy
 from collections.abc import Callable
 from concurrent.futures import CancelledError, Future
@@ -388,19 +389,21 @@ class ServiceManager:
             future = handler(task_id, **params)
             if future is None:
                 raise RuntimeError("任务未能提交")
+            if not all(callable(getattr(future, name, None)) for name in ("add_done_callback", "result", "cancel")):
+                raise TypeError("长任务处理器必须返回 Future 兼容对象")
+            with self._lock:
+                current = self._tasks.get(task_id)
+                if current is not task:
+                    return True
+                task["future"] = future
+                cancel_pending = task["status"] == "cancelling"
+            future.add_done_callback(lambda result: self._long_task_done(task_id, result, task))
+            if cancel_pending:
+                future.cancel()
         except Exception as exc:
             self._finish_long_task(task_id, exc, task)
             # Admission was published; report setup failure through the task.
             return True
-        with self._lock:
-            task = self._tasks.get(task_id)
-            if task is None:
-                return False
-            task["future"] = future
-            cancel_pending = task["status"] == "cancelling"
-        future.add_done_callback(lambda result: self._long_task_done(task_id, result, task))
-        if cancel_pending:
-            future.cancel()
         return True
 
     def _report_long_task_progress(self, task_id: str, progress: float) -> None:
@@ -490,13 +493,12 @@ class ServiceManager:
         kwargs: dict | None = None,
     ) -> Future:
         """调度一次性计算（执行模块）。"""
+        job = partial(fn, *(args or ()), **(kwargs or {}))
         return self._computation.run_oneshot(
             self._requester,
             task_id,
-            fn,
-            *args,
+            job,
             on_progress=self._report_long_task_progress,
-            **(kwargs or {}),
         )
 
     def _handle_stl_import(

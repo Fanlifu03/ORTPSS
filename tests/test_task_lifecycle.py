@@ -137,6 +137,75 @@ def test_task_spec_extension_runs_through_long_task_lifecycle_and_cancel():
         service.stop()
 
 
+class _CallbackRegistrationFailure:
+    def add_done_callback(self, callback):
+        raise RuntimeError("callback registration failed")
+    def result(self):
+        return None
+    def cancel(self):
+        return False
+
+
+@pytest.mark.parametrize("bad_result", [object(), _CallbackRegistrationFailure()])
+def test_bad_long_handler_result_fails_once_and_releases_block(bad_result):
+    events = []
+    good = Future()
+    def handler(task_id, **params):
+        if task_id == "bad":
+            return bad_result
+        owner["service"]._report_long_task_progress(task_id, 0.25)
+        return good
+    owner = {}
+    service = ServiceManager(max_workers=1, task_specs={
+        "extension.long": TaskSpec(handler, execution_mode="long", action_id="extension.run", block_policy="default"),
+    })
+    owner["service"] = service
+    service.set_task_event_callback(events.append)
+    service.start()
+    try:
+        assert service.receive_signal("bad", "extension.long", block_name="b")
+        assert [event.status for event in events] == ["queued", "failed"]
+        assert service.task_status("bad")["status"] == "failed"
+        assert service.receive_signal("good", "extension.long", block_name="b")
+        assert [event.status for event in events] == ["queued", "failed", "queued", "running"]
+        good.set_result(None)
+        for _ in range(100):
+            if service.task_status("good")["status"] == "succeeded":
+                break
+            threading.Event().wait(0.01)
+        assert [event.status for event in events] == ["queued", "failed", "queued", "running", "succeeded"]
+        assert service.task_status("good")["status"] == "succeeded"
+    finally:
+        service.stop()
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_compute_business_inject_progress_keyword_is_not_consumed(value):
+    service = ServiceManager(max_workers=1)
+    service.start()
+    seen = []
+    terminal = threading.Event()
+    events = []
+    def on_event(event):
+        events.append(event)
+        if event.status in {"failed", "succeeded"}:
+            terminal.set()
+    service.set_task_event_callback(on_event)
+    try:
+        def job(*, inject_progress, on_progress, report_progress):
+            seen.append((inject_progress, on_progress, report_progress))
+            return inject_progress
+        assert service.receive_signal(f"kw-{value}", "compute", fn=job,
+                                     kwargs={"inject_progress": value, "on_progress": "business",
+                                             "report_progress": "also-business"})
+        assert terminal.wait(3)
+        assert seen == [(value, "business", "also-business")]
+        assert events[-1].status == "succeeded"
+        assert service.task_status(f"kw-{value}")["status"] == "succeeded"
+    finally:
+        service.stop()
+
+
 def test_default_task_registry_has_all_current_kinds():
     service = ServiceManager()
     expected = {

@@ -46,20 +46,16 @@ def test_preview_menu_loads_fixed_file_and_reloads_after_directory_change(tmp_pa
     preview = PreviewWindowSession(build_preview, directory)
     normal = build_app_context(max_workers=2)
     window = create_workbench_window(normal, mode="normal")
-    window.preview_requested.connect(preview.open)
-    window.workbench_closed.connect(preview.close)
     window.show()
     try:
-        assert window.findChild(QMenu, "menuPreview").menuAction().isVisible()
-        open_action = window._action_registry.actions["preview.open"]
-        assert open_action.isVisible()
+        normal_preview_menu = window.findChild(QMenu, "menuPreview")
+        assert normal_preview_menu is None or normal_preview_menu.menuAction() not in window.menuBar().actions()
+        assert not any(action_id.startswith("preview.") for action_id in window._action_registry.actions)
         assert contexts == []
-        open_action.trigger()
+        preview_window, _ = preview.open()
         assert len(contexts) == 1
-        preview_window = next(widget for widget in app.topLevelWidgets()
-                              if isinstance(widget, main_window.MainWindow) and widget._mode == "preview")
+        assert preview_window.findChild(QMenu, "menuPreview").menuAction().isVisible()
         actions = preview_window._action_registry.actions
-        assert not actions["preview.open"].isVisible()
         assert actions["preview.data_directory"].isVisible()
         state = preview_window._controller.state
         assert state.entities["workpiece.sample"]["name"] == "来自初始目录"
@@ -84,16 +80,19 @@ def test_preview_menu_loads_fixed_file_and_reloads_after_directory_change(tmp_pa
         assert state.entities["workpiece.sample"]["name"] == "来自改选目录"
         actions["preview.data_directory"].trigger()
         write_scene(chosen_dir, "同窗口重新读取")
-        open_action.trigger()
+        reopened_window, reopened_context = preview.open()
+        assert reopened_window is preview_window and reopened_context is contexts[0]
         assert len(contexts) == 1
         assert state.entities["workpiece.sample"]["name"] == "同窗口重新读取"
 
         actions["preview.close"].trigger()
         assert contexts[0].log_svc.closed
         assert window.isVisible() and normal.svc.scheduled
-        open_action.trigger()
+        preview.open()
         assert len(contexts) == 2
         window.close()
+        assert not contexts[1].log_svc.closed
+        preview.close()
         assert contexts[1].log_svc.closed
     finally:
         preview.close()

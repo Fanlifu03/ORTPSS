@@ -80,7 +80,6 @@ _ROWS = [
     ("帮助", "settings.preferences", "显示偏好…", "local"),
     ("帮助", "account.login", "登录…", "business"),
     ("帮助", "account.session", "会话信息…", "business"),
-    ("预览", "preview.open", "打开预览窗口", "local"),
     ("预览", "preview.sample", "载入样例场景", "local"),
     ("预览", "preview.empty", "切换空场景", "local"),
     ("预览", "preview.data_directory", "设置测试数据目录…", "local"),
@@ -112,10 +111,11 @@ _SHORTCUTS = {
 
 
 class ActionRegistry:
-    def __init__(self, window: Any, existing_actions: dict[str, QAction] | None = None):
+    def __init__(self, window: Any, existing_actions: dict[str, QAction] | None = None, *, include_preview: bool = True):
         self.actions: dict[str, QAction] = {}
+        self.specs = tuple(spec for spec in ACTION_SPECS if include_preview or spec.menu != "预览")
         existing_actions = existing_actions or {}
-        for spec in ACTION_SPECS:
+        for spec in self.specs:
             action = existing_actions.get(spec.action_id)
             if action is None and spec.action_id in OLD_NAMES:
                 action = window.findChild(QAction, OLD_NAMES[spec.action_id])
@@ -137,7 +137,7 @@ class ActionRegistry:
             self.actions[spec.action_id] = action
 
     def add_to_menus(self, menus: dict[str, Any]):
-        for spec in ACTION_SPECS:
+        for spec in self.specs:
             menu = menus.get(spec.menu)
             if menu is not None and self.actions[spec.action_id] not in menu.actions():
                 menu.addAction(self.actions[spec.action_id])
@@ -148,6 +148,6 @@ class ActionRegistry:
             toolbar.addAction(self.actions[action_id])
 
 
-def build_action_registry(window, existing_actions=None):
-    return ActionRegistry(window, existing_actions)
+def build_action_registry(window, existing_actions=None, *, include_preview: bool = True):
+    return ActionRegistry(window, existing_actions, include_preview=include_preview)
 

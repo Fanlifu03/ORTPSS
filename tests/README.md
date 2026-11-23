@@ -20,9 +20,9 @@ $env:ORTPSS_RELEASE_PROP_PICKING = '1'
 python src/main.py
 ```
 
-## 从 GUI 打开预览
+## 启动独立样例预览
 
-正常启动 `python src/main.py` 后，点「预览 → 打开预览窗口」。程序自动读取 [ORTPSS-PREVIEW-001.json](data/fixed_id/ORTPSS-PREVIEW-001.json)，在独立窗口显示基材、涂层和路径三层。关闭预览即可继续操作普通窗口。
+运行 `python src/main.py --ui-preview` 打开隔离的样例场景预览。程序自动读取 [ORTPSS-PREVIEW-001.json](data/fixed_id/ORTPSS-PREVIEW-001.json)，在独立窗口显示基材、涂层和路径三层。
 
 预览窗口中的「预览 → 设置测试数据目录…」可选择另一目录，保存目录并立刻读取同名文件。可将上面的 JSON 复制到自备目录后修改样例。「载入样例场景」会重新读取磁盘，适合检查修改后的文件。文件缺失或格式错误时，状态栏显示文件路径和原因，仍可重选目录。预览读取的是场景 JSON，下面两份 STL 用于真实导入链路的 pytest 回归。
 
@@ -79,7 +79,19 @@ python (Join-Path $runDir 'gui_regression.py')
 
 在普通模式下从「导入 → 导入 STL」打开 `tests/fixtures/surface_projection` 里的 `plane.stl` 或 `cylinder.stl`。在工程资源中选择该工件，再从「导入 → 缺陷贴面」载入对应的合成样例。也可以从「导入 → 导入缺陷数据」直接选择 `scene.json` 或 `cylinder_scene.json`。
 
-照片像素以原图左上像素中心为原点，表格行序决定轮廓顶点顺序。轮廓通过标注 ID 和环 ID 分组，环角色填 `outer` 或 `inner`，闭合填 `true` 或 `false`。虚拟相机使用零畸变针孔模型，`K` 和 `T_camera_from_workpiece` 可编辑为 JSON 矩阵。工作台用清单中的 STL 路径和网格版本校验场景绑定。内置样例使用首次导入的版本 1。若已变换或覆盖导入，可释放模型后重新导入对应的原始 STL，或载入为当前网格准备的场景与外参。
+照片像素以原图左上像素中心为原点，表格行序决定轮廓顶点顺序。轮廓通过标注 ID 和环 ID 分组，环角色填 `outer` 或 `inner`，闭合填 `true` 或 `false`。相机使用针孔模型。`distortion_model` 为 `none` 表示图像已校正或无畸变，为 `brown_conrady` 表示标注来自原始畸变像素。`K` 和 `T_camera_from_workpiece` 可编辑为 JSON 矩阵。工作台用清单中的 STL 路径和网格版本校验场景绑定。内置样例使用首次导入的版本 1。若已变换或覆盖导入，可释放模型后重新导入对应的原始 STL，或载入为当前网格准备的场景与外参。
+
+Brown–Conrady 系数使用 OpenCV 顺序。4 项为 `k1, k2, p1, p2`，5 项再加 `k3`，8 项再加分母径向项 `k4, k5, k6`。在场景的 `camera` 对象中填写畸变相关字段。
+
+```json
+{
+  "model": "pinhole",
+  "distortion_model": "brown_conrady",
+  "distortion_coefficients": [0.12, -0.03, 0.004, -0.002, 0.01]
+}
+```
+
+系数应来自与该图像尺寸、`K` 和图像/标注坐标系相匹配的实际标定。系数必须是有限数值的扁平数组。旧键 `distortion` 可代替 `distortion_coefficients`，两键同时提供时必须一致。模型切换或系数编辑会使先前结果失效。有界畸变反解失败时，命中会显示明确的畸变反解错误。当前支持标准 Brown–Conrady 模型的 4、5、8 项形式。其他镜头模型需另行明确支持。公式和顺序见 [OpenCV calib3d 文档](https://docs.opencv.org/4.x/d9/d0c/group__calib3d.html)。
 
 点「计算贴面」后，红点显示命中点，金线显示有效轮廓段。对话框列出匹配状态及失败原因。关闭对话框可以继续观察三维结果。编辑标注或相机、切换工件、修改位姿、重导入和释放都会清除当前结果。任务可在任务面板取消。计算使用完整网格，结果中的 `face_id` 属于该网格版本。关闭工作台后需要重新载入并计算。
 

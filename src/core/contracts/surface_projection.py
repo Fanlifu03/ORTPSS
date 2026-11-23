@@ -34,15 +34,36 @@ def scene_mesh_revision(scene: dict) -> int | None:
     return revisions[0] if revisions else None
 
 
+def scene_distortion_coefficients(camera: dict) -> tuple | None:
+    """Validate the camera's distortion declaration and return OpenCV coefficients."""
+    model = camera.get("distortion_model", "none")
+    values = [(key, camera.get(key)) for key in ("distortion_coefficients", "distortion")
+              if camera.get(key) is not None]
+    if model == "none":
+        for _, coefficients in values:
+            if (not isinstance(coefficients, list)
+                    or any(not _finite_number(value) or value != 0 for value in coefficients)):
+                raise ValueError("distortion_model none requires zero or absent distortion coefficients")
+        return None
+    if model != "brown_conrady":
+        raise ValueError("distortion_model must be 'none' or 'brown_conrady'")
+    if not values:
+        raise ValueError("distortion_model brown_conrady requires distortion coefficients")
+    validated = []
+    for key, coefficients in values:
+        if (not isinstance(coefficients, list) or len(coefficients) not in (4, 5, 8)
+                or any(not _finite_number(value) for value in coefficients)):
+            raise ValueError(f"{key} must be a finite flat OpenCV distortion array of 4, 5, or 8 numbers")
+        validated.append(tuple(coefficients))
+    if len(validated) > 1 and validated[0] != validated[1]:
+        raise ValueError("distortion_coefficients and distortion must match when both are provided")
+    return validated[0]
+
+
 def _validate_camera(camera: dict) -> None:
-    if (camera.get("model") != "pinhole" or camera.get("distortion_model") != "none"
-            or camera.get("camera_axes", "opencv") != "opencv"):
-        raise ValueError("use a zero-distortion pinhole camera with OpenCV axes")
-    for key in ("distortion_coefficients", "distortion"):
-        coefficients = camera.get(key)
-        if coefficients is not None and (not isinstance(coefficients, list)
-                                         or any(not _finite_number(x) or x != 0 for x in coefficients)):
-            raise ValueError("distortion_model none requires zero or absent distortion coefficients")
+    if (camera.get("model") != "pinhole" or camera.get("camera_axes", "opencv") != "opencv"):
+        raise ValueError("use a pinhole camera with OpenCV axes")
+    scene_distortion_coefficients(camera)
     k, transform = camera.get("K"), camera.get("T_camera_from_workpiece")
     _matrix(k, 3, "K")
     _matrix(transform, 4, "T_camera_from_workpiece")

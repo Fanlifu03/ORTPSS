@@ -99,9 +99,9 @@ class ProjectionSessionCoordinator:
             self.result = None
         if self.dialog is not None and self.result is not None:
             self._render_projection(self.result, announce=False)
-        elif self.dialog is not None and self.dialog._scene is not None:
+        elif self.dialog is not None and self.dialog.has_scene:
             self._populate_defect_layers(None)
-            self._set_layer_state(f"缺陷场景已载入（{len(self.dialog._scene.get('annotations', []))} 个标注），尚未完成贴面计算。")
+            self._set_layer_state(f"缺陷场景已载入（{len(self.dialog.annotation_labels())} 个标注），尚未完成贴面计算。")
         else:
             self._layers.set_defect_annotations()
             self._set_layer_state(f"已选择工件：{target[1]}。尚未载入缺陷场景。")
@@ -175,7 +175,7 @@ class ProjectionSessionCoordinator:
             self._submit_command(DEFECT_PROJECT_ACTION, intent.to_payload())
 
     def _projection_inputs_changed(self) -> None:
-        if self.dialog is None or not self.dialog._scene:
+        if self.dialog is None or not self.dialog.has_scene:
             return
         self._invalidate_projection("标注或相机已更改。请重新计算贴面。")
         self._set_layer_state("标注或相机已更改，贴面结果已失效。请重新计算。")
@@ -189,13 +189,14 @@ class ProjectionSessionCoordinator:
             self._results.pop(self._active_target[3], None)
         self.result = None
         self._viewport.clear_projection()
-        scene = self.dialog._scene if self.dialog is not None else None
-        if scene is None:
+        scene_loaded = self.dialog.has_scene if self.dialog is not None else False
+        if not scene_loaded:
             self._layers.set_defect_annotations()
         else:
             self._populate_defect_layers(None)
         if self.dialog is not None:
             self.dialog.set_busy(False)
+            self.dialog.set_projection_coordinates(None)
             if status:
                 self.dialog.set_status(status)
                 if "失效" in status or "更改" in status:
@@ -242,51 +243,53 @@ class ProjectionSessionCoordinator:
         result = message.result
         points, contours = result["points"], result["contours"]
         hit = sum(point["status"] == "hit" for point in points)
-        details = [f"{point['annotation_id']}  {point['status']}  {point.get('reason') or ''}" for point in points]
+        details = []
+        for point in points:
+            status = point["status"]
+            reason = self._friendly_projection_reason(point.get("reason"))
+            details.append(f"{point['annotation_id']}  {status}  {reason}".rstrip())
         for contour in contours:
             details.append(f"{contour['annotation_id']}  {contour['status']}")
             for ring in contour["rings"]:
                 reasons = sorted({seg["reason"] for seg in ring["segments"] if seg.get("reason")})
                 reason = " / ".join(reasons) or ring.get("reason") or ""
-                details.append(f"  {ring['ring_id']}  {ring['status']}  {reason}")
+                details.append(f"  {ring['ring_id']}  {ring['status']}  {self._friendly_projection_reason(reason)}".rstrip())
         displayed = self._viewport.show_projection(result)
         summary = f"贴面 {result['status']} · 点命中 {hit}/{len(points)} · 轮廓 {len(contours)}"
         if not displayed:
             summary += " · 3D 视口不可用"
         self._set_layer_state(f"贴面已完成 · 点命中 {hit}/{len(points)} · 轮廓 {len(contours)}。")
         self.dialog.set_status(summary, details)
+        self.dialog.set_projection_coordinates(result, format_reason=self._friendly_projection_reason)
         self._populate_defect_layers(result)
         if announce:
             self._status(summary)
 
     def _populate_defect_layers(self, result):
-        points = result["points"] if result else []
-        contours = result["contours"] if result else []
         entries = []
+        if result is None:
+            labels = self.dialog.annotation_labels() if self.dialog is not None else ()
+            for annotation in labels:
+                entries.append({"id": annotation["id"], "kind": annotation["kind"],
+                                "status": "待计算",
+                                "reason": "重新计算后更新" if annotation["kind"] == "point" else ""})
+            self._layers.set_defect_annotations("待计算", "待计算", entries)
+            return
+
+        points = result["points"]
+        contours = result["contours"]
         for point in points:
             entries.append({"id": point["annotation_id"], "kind": "point", "status": point["status"],
                             "reason": self._friendly_projection_reason(point.get("reason")),
                             "details": str(point)})
-        contour_status = {item["annotation_id"]: item for item in contours}
-        scene = self.dialog._scene or {}
-        for annotation in scene.get("annotations", []):
-            if annotation.get("kind") != "contour":
-                continue
-            item = contour_status.get(annotation["id"], {})
+        for item in contours:
             statuses = [ring.get("status", "") for ring in item.get("rings", [])]
             reasons = {seg.get("reason") for ring in item.get("rings", [])
                        for seg in ring.get("segments", []) if seg.get("reason")}
             reason = self._friendly_projection_reason(item.get("reason") or next(iter(reasons), None))
-            entries.append({"id": annotation["id"], "kind": "contour",
-                            "status": item.get("status", "待计算" if result is None else "未计算"), "reason": reason,
+            entries.append({"id": item["annotation_id"], "kind": "contour",
+                            "status": item.get("status", "未计算"), "reason": reason,
                             "details": f"{item.get('status', '')} {', '.join(statuses)}"})
-        if result is None:
-            for annotation in scene.get("annotations", []):
-                if annotation.get("kind") == "point":
-                    entries.append({"id": annotation["id"], "kind": "point", "status": "待计算",
-                                    "reason": "重新计算后更新"})
-            self._layers.set_defect_annotations("待计算", "待计算", entries)
-            return
         phit = sum(p["status"] == "hit" for p in points)
         cvalid = sum(c["status"].startswith("valid") for c in contours)
         self._layers.set_defect_annotations(f"{phit}/{len(points)} 命中", f"{cvalid}/{len(contours)} 有效", entries)
@@ -297,7 +300,10 @@ class ProjectionSessionCoordinator:
             return ""
         translations = {"depth_discontinuity": "深度不连续", "face_discontinuity": "面片不连续",
                         "out_of_bounds": "超出范围", "geometry_miss": "未命中几何体",
-                        "budget_exceeded": "计算预算耗尽"}
+                        "budget_exceeded": "计算预算耗尽", "no_forward_intersection": "前向无交点",
+                        "pixel_out_of_bounds": "像素超出范围", "degenerate_front_face": "正面退化",
+                        "sample_budget_exhausted": "采样预算耗尽", "insufficient_vertices": "顶点不足",
+                        "distortion_not_invertible": "畸变反解失败，请检查标定参数与像素坐标"}
         return translations.get(reason, str(reason).replace("_", " "))
 
     def _edit_projection_annotation(self, annotation_id):

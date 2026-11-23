@@ -2,12 +2,130 @@ import json
 from pathlib import Path
 
 import numpy as np
+import pytest
 import trimesh
 
-from service.execution.one_shot_compute.surface_projection import project_scene
+from service.execution.one_shot_compute.surface_projection import project_point, project_scene
 
 
 FIXTURE = Path(__file__).parent / "fixtures" / "surface_projection"
+
+
+def _brown_forward(x, y, coefficients):
+    values = list(coefficients) + [0.0] * (8 - len(coefficients))
+    k1, k2, p1, p2, k3, k4, k5, k6 = values
+    r2 = x*x + y*y
+    radial = (1 + k1*r2 + k2*r2*r2 + k3*r2*r2*r2) / (1 + k4*r2 + k5*r2*r2 + k6*r2*r2*r2)
+    return (x*radial + 2*p1*x*y + p2*(r2 + 2*x*x),
+            y*radial + p1*(r2 + 2*y*y) + 2*p2*x*y)
+
+
+def _distorted_plane_scene(coefficients, *, contour=False):
+    scene = json.loads((FIXTURE / "scene.json").read_text(encoding="utf-8"))
+    scene["camera"]["distortion_model"] = "brown_conrady"
+    scene["camera"]["distortion_coefficients"] = list(coefficients)
+    camera_matrix = np.asarray(scene["camera"]["K"], float)
+    transform = np.asarray(scene["camera"]["T_camera_from_workpiece"], float)
+    points = [[-20., -10., 0.], [25., -8., 0.], [2., 24., 0.]]
+    pixels = []
+    for xyz in points:
+        camera_point = transform[:3, :3] @ xyz + transform[:3, 3]
+        x, y = camera_point[0] / camera_point[2], camera_point[1] / camera_point[2]
+        xd, yd = _brown_forward(x, y, coefficients)
+        pixels.append([float(camera_matrix[0, 0] * xd + camera_matrix[0, 2]),
+                       float(camera_matrix[1, 1] * yd + camera_matrix[1, 2])])
+    if contour:
+        scene["annotations"] = [{"id":"curve", "kind":"contour", "closed":False,
+                                 "rings":[{"id":"r", "role":"outer", "pixels":[pixels[0], pixels[1]]}]}]
+    else:
+        scene["annotations"] = [{"id":str(i), "kind":"point", "pixel":pixel} for i,pixel in enumerate(pixels)]
+    return scene, points, pixels
+
+
+@pytest.mark.parametrize("coefficients", [
+    [0.12, -0.03, 0.004, -0.002],
+    [0.12, -0.03, 0.004, -0.002, 0.01],
+    [0.12, -0.03, 0.004, -0.002, 0.01, 0.015, -0.004, 0.001],
+    [0.7, 0.2, 0.01, -0.02, 0.03],
+])
+def test_brown_conrady_scene_recovers_points_and_raw_contour_pixels(coefficients):
+    vertices = np.array([[-100, -75, 0], [100, -75, 0], [100, 75, 0], [-100, 75, 0]], float)
+    faces = np.array([[0, 2, 1], [0, 3, 2]], dtype=np.int64)
+    scene, truth, raw_pixels = _distorted_plane_scene(coefficients)
+    result = project_scene(vertices, faces, scene)
+    for hit, expected, raw in zip(result["points"], truth, raw_pixels):
+        assert hit["status"] == "hit"
+        assert np.linalg.norm(np.asarray(hit["workpiece_xyz_mm"]) - expected) <= 1e-6
+        assert hit["pixel"] == raw
+
+    scene, _, _ = _distorted_plane_scene(coefficients, contour=True)
+    result = project_scene(vertices, faces, scene)
+    ring = result["contours"][0]["rings"][0]
+    assert ring["status"] in ("valid", "valid_closed")
+    camera_matrix = np.asarray(scene["camera"]["K"], float)
+    transform = np.asarray(scene["camera"]["T_camera_from_workpiece"], float)
+    for sample in ring["points"]:
+        xyz = np.asarray(sample["workpiece_xyz_mm"])
+        camera_point = transform[:3, :3] @ xyz + transform[:3, 3]
+        xd, yd = _brown_forward(camera_point[0] / camera_point[2], camera_point[1] / camera_point[2], coefficients)
+        reprojection = [camera_matrix[0, 0] * xd + camera_matrix[0, 2],
+                        camera_matrix[1, 1] * yd + camera_matrix[1, 2]]
+        assert np.linalg.norm(np.asarray(reprojection) - sample["pixel"]) <= 1e-6
+
+
+def test_zero_brown_conrady_matches_legacy_none():
+    scene = json.loads((FIXTURE / "scene.json").read_text(encoding="utf-8"))
+    vertices = np.array([[-100, -75, 0], [100, -75, 0], [100, 75, 0], [-100, 75, 0]], float)
+    faces = np.array([[0, 2, 1], [0, 3, 2]])
+    legacy = project_scene(vertices, faces, scene)
+    scene["camera"]["distortion_model"] = "brown_conrady"
+    scene["camera"]["distortion_coefficients"] = [0,0,0,0]
+    assert project_scene(vertices, faces, scene) == legacy
+
+
+def test_distortion_validation_and_aliases():
+    from core.contracts.surface_projection import validate_scene
+    base = json.loads((FIXTURE / "scene.json").read_text(encoding="utf-8"))
+    for bad in (None, [1,2,3], [True,0,0,0], [float("nan"),0,0,0], [float("inf"),0,0,0], [[0,0,0,0]]):
+        scene = json.loads(json.dumps(base))
+        scene["camera"].update(distortion_model="brown_conrady")
+        if bad is None:
+            scene["camera"].pop("distortion_coefficients", None)
+        else:
+            scene["camera"]["distortion_coefficients"] = bad
+        with pytest.raises(ValueError):
+            validate_scene(scene)
+    scene = json.loads(json.dumps(base))
+    scene["camera"].update(distortion_model="fisheye")
+    with pytest.raises(ValueError, match="distortion_model"):
+        validate_scene(scene)
+    scene = json.loads(json.dumps(base))
+    scene["camera"].update(distortion_model="brown_conrady", distortion_coefficients=[0.1,0,0,0], distortion=[0.2,0,0,0])
+    with pytest.raises(ValueError, match="match"):
+        validate_scene(scene)
+    for camera in ({"distortion_model":"brown_conrady","distortion":[.1,0,0,0]},
+                   {"distortion_model":"brown_conrady","distortion_coefficients":[.1,0,0,0],"distortion":[.1,0,0,0]}):
+        scene = json.loads(json.dumps(base))
+        scene["camera"].update(camera)
+        validate_scene(scene)
+
+
+def test_noninvertible_distortion_is_invalid_input():
+    vertices = np.array([[-100, -75, 0], [100, -75, 0], [100, 75, 0], [-100, 75, 0]], float)
+    faces = np.array([[0, 2, 1], [0, 3, 2]])
+    scene = json.loads((FIXTURE / "scene.json").read_text(encoding="utf-8"))
+    coefficients = [0, 0, 0, 0, 0, -100, 0, 0]
+    scene["camera"]["distortion_model"] = "brown_conrady"
+    scene["camera"]["distortion_coefficients"] = coefficients
+    scene["annotations"] = [{"id":"bad","kind":"point","pixel":[500,240]}]
+    hit = project_scene(vertices, faces, scene)["points"][0]
+    assert hit["status"] == "invalid_input"
+    assert hit["reason"] == "distortion_not_invertible"
+    assert hit["workpiece_xyz_mm"] is None
+    central = project_point(vertices, faces, scene["camera"]["K"], scene["camera"]["T_camera_from_workpiece"],
+                            [320, 240], (640, 480), distortion_model="brown_conrady",
+                            distortion_coefficients=coefficients)
+    assert central["status"] == "hit"
 
 
 def test_synthetic_plane_projection_matches_independent_truth():

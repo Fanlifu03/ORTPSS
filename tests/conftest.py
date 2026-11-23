@@ -11,6 +11,15 @@ import pytest
 FIXED_ID_NAMES = ("ORTPSS-001", "ORTPSS-002")
 _DEFAULT_FIXED_ID_DIR = Path(__file__).resolve().parent / "data" / "fixed_id"
 
+# 遗留 preview/detail 测试：仍引用已移除的 PreviewStatus / DetailUpdated 契约，
+# 收集或导入即报 ImportError。文件保留在原处以便日后恢复这些功能，
+# 但默认不参与收集，避免拖垮全量套件。
+collect_ignore = [
+    "test_preview_queue.py",
+    "test_viewport_detail.py",
+    "test_viewport_preview_policy.py",
+]
+
 
 def pytest_configure() -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")

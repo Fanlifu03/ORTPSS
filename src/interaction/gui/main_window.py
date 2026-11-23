@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
 from core.contracts.ui_messages import DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
 from core.contracts.model_messages import ModelUpdated, PcaUpdated
 
-from .actions import ACTION_SPECS, MENU_OBJECT_NAMES, build_action_registry
+from .actions import MENU_OBJECT_NAMES, build_action_registry
 from .file_import_dialog import FileImportDialog
 from .log_panel import LogPanel
 from .panels.workbench_panels import WorkbenchPanels
@@ -63,7 +63,6 @@ class MainWindow(QMainWindow):
 
     # 成果显示信号（跨线程安全：显示回调可能来自线程处理器）
     _display_signal = Signal(object)
-    preview_requested = Signal()
     preview_data_directory_requested = Signal()
     workbench_closed = Signal()
 
@@ -88,6 +87,12 @@ class MainWindow(QMainWindow):
         self._closing = False
         self._model_versions: dict[str, int] = {}
         self._pending_model_draws: dict[str, ModelUpdated] = {}
+        self._model_draw_retries: dict[str, tuple[int, int]] = {}
+        self._model_draw_retry_limit = 3
+        self._model_draw_retry_timer = QTimer(self)
+        self._model_draw_retry_timer.setSingleShot(True)
+        self._model_draw_retry_timer.setInterval(150)
+        self._model_draw_retry_timer.timeout.connect(self._retry_model_draws)
         self._display_lock = RLock()
 
         # 1. 从 .ui 文件加载界面（self 即 .ui 中的 MainWindow）
@@ -171,16 +176,26 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event: Any) -> None:
         super().showEvent(event)
-        QTimer.singleShot(0, self._retry_model_draws)
+        if self._pending_model_draws:
+            for block, result in self._pending_model_draws.items():
+                self._model_draw_retries[block] = (result.version, 0)
+            self._model_draw_retry_timer.start(0)
 
     def _retry_model_draws(self) -> None:
         if self._closing:
             return
         for block, result in tuple(self._pending_model_draws.items()):
-            if self._pending_model_draws.get(block) is result:
-                self._render_committed_model(
-                    result, select=self._controller.state.selected_id == f"live:{block}",
-                )
+            if self._pending_model_draws.get(block) is not result:
+                continue
+            version, count = self._model_draw_retries.get(block, (result.version, 0))
+            if version != result.version:
+                version, count = result.version, 0
+            if count >= self._model_draw_retry_limit:
+                continue
+            self._model_draw_retries[block] = (version, count + 1)
+            self._render_committed_model(
+                result, select=self._controller.state.selected_id == f"live:{block}",
+            )
 
     def _assemble_workbench(self) -> None:
         self.setWindowTitle("ORTPSS 涂装修复工作台")
@@ -224,7 +239,7 @@ class MainWindow(QMainWindow):
             resources=self._resource_panel, on_release=self._remove_released_model,
             pose_context_available=self._pose_context_available,
         )
-        self._action_registry = build_action_registry(self)
+        self._action_registry = build_action_registry(self, include_preview=self._mode == "preview")
         self._connect_workbench_actions()
         actions = self._action_registry.actions
         self._resource_panel.set_release_action(actions["resource.release"])
@@ -257,7 +272,7 @@ class MainWindow(QMainWindow):
         self._action_registry.add_to_menus({title: menu for title, menu in menus.items() if menu})
         toolbar = self.findChild(QToolBar, "workbenchToolBar")
         self._action_registry.add_to_toolbar(toolbar)
-        for spec in ACTION_SPECS:
+        for spec in self._action_registry.specs:
             action_id = spec.action_id
             action = self._action_registry.actions[action_id]
             if action_id in {"import.workpiece", "view.resource_monitor", "view.pca_ball", "view.edit_pca"}:
@@ -265,9 +280,7 @@ class MainWindow(QMainWindow):
                     action.setEnabled(False)
                     action.setStatusTip("界面预览不使用真实 STL、PCA 或资源监控")
                 continue
-            if action_id == "preview.open":
-                action.triggered.connect(lambda _checked=False: self.preview_requested.emit())
-            elif action_id == "preview.data_directory":
+            if action_id == "preview.data_directory":
                 action.triggered.connect(lambda _checked=False: self.preview_data_directory_requested.emit())
             elif action_id == "preview.close":
                 action.triggered.connect(self.close)
@@ -281,12 +294,8 @@ class MainWindow(QMainWindow):
                 action.triggered.connect(
                     lambda _checked=False, aid=action_id, text=spec.text: self._controller.dispatch(aid, text)
                 )
-            if action_id in {"preview.sample", "preview.empty", "preview.close", "preview.data_directory"}:
-                action.setVisible(self._mode == "preview")
-            elif action_id == "preview.open":
-                action.setVisible(self._mode == "normal")
-        if menus["预览"] is not None:
-            menus["预览"].menuAction().setVisible(True)
+        if self._mode != "preview" and (preview_menu := menus["预览"]) is not None:
+            self.menuBar().removeAction(preview_menu.menuAction())
 
     @staticmethod
     def _connect_dock_toggle(action: QAction, dock: QDockWidget) -> None:
@@ -319,6 +328,8 @@ class MainWindow(QMainWindow):
         if self._pose_dialog is not None:
             self._pose_dialog.close()
         self._viewport.close()
+        self._model_draw_retry_timer.stop()
+        self._model_draw_retries.clear()
         self._pending_model_draws.clear()
         super().closeEvent(event)
         if event.isAccepted():
@@ -364,6 +375,7 @@ class MainWindow(QMainWindow):
     def _remove_released_model(self, block: str) -> None:
         self._model_versions.pop(block, None)
         self._pending_model_draws.pop(block, None)
+        self._model_draw_retries.pop(block, None)
         if self._current_block == block:
             self._set_selection(None)
         self._viewport.remove_model_block(block)
@@ -631,6 +643,9 @@ class MainWindow(QMainWindow):
     def _display_model(self, result: ModelUpdated) -> None:
         if result.version < self._model_versions.get(result.block, -1):
             return
+        previous = self._pending_model_draws.get(result.block)
+        if previous is None or result.version > previous.version:
+            self._model_draw_retries[result.block] = (result.version, 0)
         self._model_versions[result.block] = result.version
         self._pending_model_draws[result.block] = result
         self._controller.record_live_model(result.source, result.block)
@@ -665,9 +680,17 @@ class MainWindow(QMainWindow):
                 self._set_selection(result.source, result.block)
             self._log_exception("渲染成果失败", exc)
             self.statusBar().showMessage(f"渲染成果失败: {exc}", 5000)
+            version, count = self._model_draw_retries.get(result.block, (result.version, 0))
+            if version != result.version:
+                version, count = result.version, 0
+            if self.isVisible() and count < self._model_draw_retry_limit:
+                self._model_draw_retries[result.block] = (version, count)
+                if not self._model_draw_retry_timer.isActive():
+                    self._model_draw_retry_timer.start(150)
             return
 
         self._pending_model_draws.pop(result.block, None)
+        self._model_draw_retries.pop(result.block, None)
         if select:
             self._set_selection(result.source, result.block)
         self._viewport.render()

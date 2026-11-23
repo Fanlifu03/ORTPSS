@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "fixture_id": "phoxi-bule0-field",
+  "image": {
+    "image_id": "bule0-field-native-annotated",
+    "uri": "raw_field_points.png",
+    "width": 2064,
+    "height": 1544,
+    "pixel_origin": "top_left_pixel_center",
+    "pixel_axes": "u_right_v_down"
+  },
+  "camera": {
+    "camera_id": "phoxi-native",
+    "model": "pinhole",
+    "distortion_model": "brown_conrady",
+    "camera_axes": "opencv",
+    "K": [
+      [
+        2323.6050366985924,
+        0.0,
+        1042.8508003618392
+      ],
+      [
+        0.0,
+        2323.368954220168,
+        712.348497245048
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "T_camera_from_workpiece": [
+      [
+        0.026000158088792805,
+        -0.9925387101956771,
+        -0.11912556628389911,
+        -35.89999999999999
+      ],
+      [
+        -0.9996570714592974,
+        -0.02618662791237358,
+        1.1835531250830194e-16,
+        69.6
+      ],
+      [
+        -0.003119496879127324,
+        0.119084714727293,
+        -0.992879196809733,
+        2097.9
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "length_unit": "mm",
+    "distortion_coefficients": [
+      -0.23378891738167948,
+      0.1621433487436711,
+      0.000986435361071993,
+      -0.00060796682324433,
+      -0.07137697108764807
+    ],
+    "distortion_order": [
+      "k1",
+      "k2",
+      "p1",
+      "p2",
+      "k3"
+    ]
+  },
+  "mesh": {
+    "mesh_id": "bule0-field",
+    "mesh_revision": 1,
+    "length_unit": "mm",
+    "uri": "field.stl"
+  },
+  "annotations": [
+    {
+      "id": "S0",
+      "kind": "point",
+      "pixel": [
+        147,
+        781
+      ]
+    },
+    {
+      "id": "S1",
+      "kind": "point",
+      "pixel": [
+        403,
+        1029
+      ]
+    },
+    {
+      "id": "S2",
+      "kind": "point",
+      "pixel": [
+        739,
+        1149
+      ]
+    },
+    {
+      "id": "S3",
+      "kind": "point",
+      "pixel": [
+        1043,
+        709
+      ]
+    },
+    {
+      "id": "S4",
+      "kind": "point",
+      "pixel": [
+        1379,
+        789
+      ]
+    },
+    {
+      "id": "S5",
+      "kind": "point",
+      "pixel": [
+        1659,
+        1029
+      ]
+    },
+    {
+      "id": "outside_scan",
+      "kind": "point",
+      "pixel": [
+        100,
+        100
+      ]
+    }
+  ]
+}

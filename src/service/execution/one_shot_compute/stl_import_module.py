@@ -25,6 +25,7 @@ from __future__ import annotations
 import os
 import hashlib
 import io
+import tempfile
 import threading
 from pathlib import Path
 from collections.abc import Callable
@@ -221,7 +222,27 @@ class StlImportModule:
                 if chunked_binary:
                     input_sha256 = stream_digest.hexdigest()
         if mesh is None:
-            mesh = trimesh.load(path)
+            if source_path.suffix.lower() == ".stl":
+                snapshot_digest = hashlib.sha256()
+                total_size = source_path.stat().st_size
+                copied = 0
+                with source_path.open("rb") as source, tempfile.TemporaryFile("w+b") as snapshot:
+                    while True:
+                        if check_cancelled is not None:
+                            check_cancelled()
+                        chunk = source.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        snapshot.write(chunk)
+                        snapshot_digest.update(chunk)
+                        copied += len(chunk)
+                        if total_size:
+                            advance(binary_read_weight * min(1.0, copied / total_size))
+                    snapshot.seek(0)
+                    mesh = trimesh.load(snapshot, file_type="stl")
+                input_sha256 = snapshot_digest.hexdigest()
+            else:
+                mesh = trimesh.load(path)
         if isinstance(mesh, trimesh.Scene):
             # 多几何体场景：合并为单个网格后存储
             geoms = list(mesh.geometry.values())

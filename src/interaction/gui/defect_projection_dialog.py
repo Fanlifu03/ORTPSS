@@ -6,14 +6,14 @@ import json
 from copy import deepcopy
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, Signal
+from PySide6.QtCore import QPointF, Qt, Signal, QSignalBlocker
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
+    QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
     QPlainTextEdit, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
-from core.contracts.surface_projection import scene_mesh_revision, validate_scene
+from core.contracts.surface_projection import scene_distortion_coefficients, scene_mesh_revision, validate_scene
 
 
 SAMPLE_SCENE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "surface_projection" / "scene.json"
@@ -27,7 +27,7 @@ class DefectProjectionDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("缺陷点与轮廓线贴面")
-        self.resize(900, 660)
+        self.resize(1250, 700)
         self._scene = None
         self._bound_target = None
         self._target = None
@@ -35,6 +35,7 @@ class DefectProjectionDialog(QDialog):
         self._image = QPixmap()
         self._editing = False
         self._busy = False
+        self._sample_start = None
 
         layout = QVBoxLayout(self)
         load = QPushButton("选择场景 JSON…")
@@ -56,9 +57,9 @@ class DefectProjectionDialog(QDialog):
         self.image.setMinimumSize(380, 250)
         layout.addWidget(self.workpiece)
 
-        self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(("标注 ID", "类型", "环 ID", "角色", "闭合", "u", "v"))
-        for column, width in enumerate((78, 62, 70, 52, 48, 62, 62)):
+        self.table = QTableWidget(0, 10)
+        self.table.setHorizontalHeaderLabels(("标注 ID", "类型", "环 ID", "角色", "闭合", "u", "v", "X（mm）", "Y（mm）", "Z（mm）"))
+        for column, width in enumerate((78, 95, 70, 52, 48, 62, 62, 82, 82, 82)):
             self.table.setColumnWidth(column, width)
         self.table.setAlternatingRowColors(True)
         self.table.cellChanged.connect(self._changed)
@@ -82,15 +83,26 @@ class DefectProjectionDialog(QDialog):
 
         self.intrinsics = QLineEdit()
         self.extrinsics = QLineEdit()
+        self.distortion_model = QComboBox()
+        self.distortion_model.addItem("无畸变 / 已校正", "none")
+        self.distortion_model.addItem("Brown–Conrady", "brown_conrady")
+        self.distortion_coefficients = QLineEdit()
+        self.distortion_coefficients.setPlaceholderText("[k1, k2, p1, p2, k3]")
+        self.distortion_coefficients.setToolTip("可选 OpenCV 系数，顺序为 k1, k2, p1, p2[, k3[, k4, k5, k6]]；支持 4、5 或 8 个数值。")
         self.intrinsics.textChanged.connect(self._changed)
         self.extrinsics.textChanged.connect(self._changed)
+        self.distortion_model.currentIndexChanged.connect(self._distortion_model_changed)
+        self.distortion_coefficients.textChanged.connect(self._changed)
+        self.distortion_coefficients.setEnabled(False)
         form = QFormLayout()
-        form.addRow("虚拟针孔相机 · K", self.intrinsics)
+        form.addRow("相机内参 · K", self.intrinsics)
+        form.addRow("畸变模型", self.distortion_model)
+        form.addRow("畸变系数", self.distortion_coefficients)
         label = QLabel("T_camera_from_workpiece · mm")
         label.setTextFormat(Qt.TextFormat.PlainText)
         form.addRow(label, self.extrinsics)
         layout.addLayout(form)
-        layout.addWidget(QLabel("零畸变。像素原点为左上像素中心，u 向右，v 向下。轮廓按表格行序连接。"))
+        layout.addWidget(QLabel("原图标注使用标定畸变参数，已校正图像选择无畸变。像素原点为左上像素中心，u 向右，v 向下；轮廓按表格行序连接。"))
 
         self.status = QLabel("请导入配套 STL，并载入与当前网格版本匹配的场景。")
         self.status.setWordWrap(True)
@@ -111,12 +123,16 @@ class DefectProjectionDialog(QDialog):
     def clear_scene(self):
         """Clear the loaded scene and all UI state derived from it."""
         self._editing = True
+        self._clear_projection_rows()
         self._scene = None
         self._bound_target = None
         self._image = QPixmap()
         self.table.setRowCount(0)
         self.intrinsics.clear()
         self.extrinsics.clear()
+        self.distortion_model.setCurrentIndex(self.distortion_model.findData("none"))
+        self.distortion_coefficients.clear()
+        self.distortion_coefficients.setEnabled(False)
         self.image.setPixmap(QPixmap())
         self.image.setText('载入场景后显示原图')
         self._editing = False
@@ -188,6 +204,7 @@ class DefectProjectionDialog(QDialog):
         self._scene, self._image = scene, pixmap
         self._bound_target = target
         self._editing = True
+        self._clear_projection_rows()
         self.table.setRowCount(0)
         for annotation in scene["annotations"]:
             aid, kind = annotation["id"], annotation["kind"]
@@ -200,6 +217,11 @@ class DefectProjectionDialog(QDialog):
                     self._append((aid, kind, ring["id"], ring["role"], closed, *pixel))
         self.intrinsics.setText(json.dumps(scene["camera"]["K"]))
         self.extrinsics.setText(json.dumps(scene["camera"]["T_camera_from_workpiece"]))
+        camera = scene["camera"]
+        self.distortion_model.setCurrentIndex(self.distortion_model.findData(camera.get("distortion_model", "none")))
+        coefficients = scene_distortion_coefficients(camera)
+        self.distortion_coefficients.setText(json.dumps(list(coefficients)) if coefficients is not None else "[]")
+        self.distortion_coefficients.setEnabled(self.distortion_model.currentData() == "brown_conrady")
         self._editing = False
         self._sync_button()
         self.inputs_changed.emit()
@@ -213,6 +235,113 @@ class DefectProjectionDialog(QDialog):
         self.table.insertRow(row)
         for column, value in enumerate(values):
             self.table.setItem(row, column, QTableWidgetItem(str(value)))
+        for column in range(7, 10):
+            self._set_readonly_cell(row, column, "")
+
+    def _input_row_count(self):
+        return self._sample_start if self._sample_start is not None else self.table.rowCount()
+
+    def annotation_labels(self):
+        """Return current valid annotation identity/kind pairs without parsing coordinates."""
+        labels = []
+        seen = set()
+        for row in range(self._input_row_count()):
+            aid, kind = self._text(row, 0), self._text(row, 1)
+            if aid and kind in {"point", "contour"} and (aid, kind) not in seen:
+                labels.append({"id": aid, "kind": kind})
+                seen.add((aid, kind))
+        return tuple(labels)
+
+    @property
+    def has_scene(self):
+        return self._scene is not None
+
+    def _clear_projection_rows(self):
+        if self._sample_start is None:
+            return
+        base = self._sample_start
+        self._sample_start = None
+        with QSignalBlocker(self.table):
+            self.table.clearSpans()
+            self.table.setRowCount(base)
+            for row in range(base):
+                for col in range(7, 10):
+                    self._set_readonly_cell(row, col, "")
+
+    def _set_readonly_cell(self, row, column, value):
+        item = QTableWidgetItem(str(value))
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(row, column, item)
+
+    def _set_projected_row(self, row, point, format_reason):
+        coords = point.get("workpiece_xyz_mm") if isinstance(point, dict) else None
+        if isinstance(coords, (list, tuple)) and len(coords) >= 3:
+            for column, value in enumerate(coords[:3], 7):
+                self._set_readonly_cell(row, column, f"{float(value):.3f}")
+            return
+        reason = point.get("reason") if isinstance(point, dict) else None
+        translated = (format_reason(reason) if format_reason else reason) or "无投影坐标"
+        self._set_readonly_cell(row, 7, translated)
+        self.table.item(row, 7).setToolTip(str(reason or translated))
+        self.table.setSpan(row, 7, 1, 3)
+
+    def set_projection_coordinates(self, result: dict | None, *, format_reason=None):
+        """Display projected workpiece coordinates and edge samples beside inputs."""
+        self._clear_projection_rows()
+        if result is None:
+            return
+        base = self.table.rowCount()
+        self._sample_start = base
+        self._editing = True
+        self.table.setUpdatesEnabled(False)
+        try:
+            point_outcomes = {p.get("annotation_id"): p for p in result.get("points", [])}
+            ring_rows = {}
+            for row in range(base):
+                aid, kind, ring_id = self._text(row, 0), self._text(row, 1), self._text(row, 2)
+                if kind == "point":
+                    point = point_outcomes.get(aid)
+                    if point is not None:
+                        self._set_projected_row(row, point, format_reason)
+                elif kind == "contour":
+                    ring_rows.setdefault((aid, ring_id), []).append(row)
+
+            endpoint_outcomes, missing_reasons, sample_rows = {}, {}, []
+            for annotation in result.get("contours", []):
+                aid = annotation.get("annotation_id", annotation.get("id"))
+                for ring in annotation.get("rings", []):
+                    ring_id = ring.get("ring_id", ring.get("id"))
+                    rows = ring_rows.get((aid, ring_id), [])
+                    segments = ring.get("segments", [])
+                    reason = next((segment.get("reason") for segment in segments if segment.get("reason")), None) or ring.get("reason")
+                    for input_row in rows:
+                        missing_reasons.setdefault(input_row, reason)
+                    for sample in ring.get("points", []):
+                        t, edge = sample.get("t"), sample.get("edge_index", 0)
+                        if t in (0, 1):
+                            if rows:
+                                vertex = edge + int(t == 1)
+                                endpoint_outcomes.setdefault(rows[vertex % len(rows)], sample)
+                        elif isinstance(t, (int, float)) and 0 < t < 1:
+                            u, v = sample["pixel"]
+                            sample_rows.append(((aid or "", f"线段采样 {edge + 1}", ring_id or "", ring.get("role", ""), "", f"{u:.3f}", f"{v:.3f}"), sample))
+
+            for row in ring_rows.values():
+                for input_row in row:
+                    sample = endpoint_outcomes.get(input_row)
+                    if sample is None:
+                        sample = {"reason": missing_reasons.get(input_row)}
+                    self._set_projected_row(input_row, sample, format_reason)
+
+            with QSignalBlocker(self.table):
+                self.table.setRowCount(base + len(sample_rows))
+                for row, (values, sample) in enumerate(sample_rows, base):
+                    for column, value in enumerate(values):
+                        self._set_readonly_cell(row, column, value)
+                    self._set_projected_row(row, sample, format_reason)
+        finally:
+            self.table.setUpdatesEnabled(True)
+            self._editing = False
 
     def _text(self, row, column):
         item = self.table.item(row, column)
@@ -220,11 +349,14 @@ class DefectProjectionDialog(QDialog):
 
     def _add_row(self, kind):
         row = self.table.currentRow()
+        self._clear_projection_rows()
+        if row >= self._input_row_count():
+            row = -1
         if kind == "contour" and row >= 0 and self._text(row, 1) == kind:
             values = [self._text(row, column) for column in range(7)]
         else:
             base = "point" if kind == "point" else "outline"
-            used = {self._text(index, 0) for index in range(self.table.rowCount())}
+            used = {self._text(index, 0) for index in range(self._input_row_count())}
             index = 1
             while f"{base}-{index}" in used:
                 index += 1
@@ -239,13 +371,15 @@ class DefectProjectionDialog(QDialog):
         self._changed()
 
     def _delete_row(self):
-        if self.table.currentRow() >= 0:
-            self.table.removeRow(self.table.currentRow())
+        row = self.table.currentRow()
+        if 0 <= row < self._input_row_count():
+            self._clear_projection_rows()
+            self.table.removeRow(row)
             self._changed()
 
     def _annotations(self):
         annotations, rings = {}, {}
-        for row in range(self.table.rowCount()):
+        for row in range(self._input_row_count()):
             aid, kind, ring_id, role, closed, u, v = (self._text(row, k) for k in range(7))
             try:
                 pixel = [float(u), float(v)]
@@ -279,6 +413,12 @@ class DefectProjectionDialog(QDialog):
             scene["annotations"] = self._annotations()
             scene["camera"]["K"] = json.loads(self.intrinsics.text())
             scene["camera"]["T_camera_from_workpiece"] = json.loads(self.extrinsics.text())
+            scene["camera"]["distortion_model"] = self.distortion_model.currentData()
+            scene["camera"].pop("distortion", None)
+            if self.distortion_model.currentData() == "none":
+                scene["camera"]["distortion_coefficients"] = []
+            else:
+                scene["camera"]["distortion_coefficients"] = json.loads(self.distortion_coefficients.text())
             validate_scene(scene)
         except (TypeError, ValueError) as error:
             self.set_status(f"输入无效 · {error}")
@@ -289,6 +429,10 @@ class DefectProjectionDialog(QDialog):
         if not self._editing:
             self.inputs_changed.emit()
             self._redraw()
+
+    def _distortion_model_changed(self, *_):
+        self.distortion_coefficients.setEnabled(self.distortion_model.currentData() == "brown_conrady")
+        self._changed()
 
     def _redraw(self):
         if self._editing or self._image.isNull():

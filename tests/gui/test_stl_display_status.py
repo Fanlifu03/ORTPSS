@@ -88,3 +88,39 @@ def test_failed_draw_removes_stale_actor_and_retries_latest_revision(live_window
     assert window._current_block == latest.block
     assert window._controller._projection_target()[2] == latest.version
     assert not window._pending_model_draws
+
+
+def test_visible_window_retries_failed_draw_and_close_stops_retry_timer(live_window, monkeypatch):
+    from PySide6.QtTest import QTest
+    import trimesh
+
+    window = live_window
+    viewport = window._viewport
+    window.show()
+    QTest.qWait(30)
+    original_add_mesh = viewport.add_mesh
+    attempts = []
+    def flaky(*args, **kwargs):
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("temporary viewport failure")
+        return original_add_mesh(*args, **kwargs)
+    monkeypatch.setattr(viewport, "add_mesh", flaky)
+    result = _display(window, trimesh.creation.icosphere(subdivisions=1), 7)
+    assert result.block in window._pending_model_draws
+    QTest.qWait(700)
+    assert len(attempts) == 2
+    assert result.block not in window._pending_model_draws
+    actor = viewport.plotter.renderer.actors[f"model_{result.block}"]
+    np.testing.assert_array_equal(actor.mapper.dataset.regular_faces, result.mesh.faces)
+
+    def persistent_failure(*_args, **_kwargs):
+        raise RuntimeError("viewport remains unavailable")
+    monkeypatch.setattr(viewport, "add_mesh", persistent_failure)
+    pending = _display(window, trimesh.creation.box(), 8)
+    assert pending.block in window._pending_model_draws
+    assert window._model_draw_retry_timer.isActive()
+    window.close()
+    assert not window._model_draw_retry_timer.isActive()
+    assert not window._model_draw_retries
+    QTest.qWait(250)

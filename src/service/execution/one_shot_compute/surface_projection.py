@@ -8,7 +8,7 @@ import numpy as np
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, numpy_to_vtkIdTypeArray
 
-from core.contracts.surface_projection import scene_mesh_revision, validate_scene
+from core.contracts.surface_projection import scene_distortion_coefficients, scene_mesh_revision, validate_scene
 
 ALGORITHM_VERSION = "surface-projection-v1"
 
@@ -56,7 +56,75 @@ def _validate_camera(K: Any, T: Any):
     return k, t
 
 
-def _make_context(vertices, faces, K, T):
+def _distort_normalized(point, coefficients):
+    """Apply OpenCV Brown–Conrady distortion and return its analytic Jacobian."""
+    k1, k2, p1, p2, k3, k4, k5, k6 = coefficients
+    x, y = point
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        r2 = x*x + y*y
+        r4, r6 = r2*r2, r2*r2*r2
+        numerator = 1 + k1*r2 + k2*r4 + k3*r6
+        denominator = 1 + k4*r2 + k5*r4 + k6*r6
+        radial = numerator / denominator
+        dr = ((k1 + 2*k2*r2 + 3*k3*r4)*denominator
+              - numerator*(k4 + 2*k5*r2 + 3*k6*r4)) / denominator**2
+        distorted = np.array([x*radial + 2*p1*x*y + p2*(r2 + 2*x*x),
+                              y*radial + p1*(r2 + 2*y*y) + 2*p2*x*y])
+        jacobian = np.array([[radial + 2*x*x*dr + 2*p1*y + 6*p2*x,
+                              2*x*y*dr + 2*p1*x + 2*p2*y],
+                             [2*x*y*dr + 2*p1*x + 2*p2*y,
+                              radial + 2*y*y*dr + 6*p1*y + 2*p2*x]])
+        determinant = np.linalg.det(jacobian)
+    if (not np.isfinite(distorted).all() or not np.isfinite(jacobian).all()
+            or not np.isfinite([radial, denominator, determinant]).all()
+            or radial <= 0 or denominator <= 0 or determinant <= 1e-15):
+        return None
+    return distorted, jacobian
+
+
+def _undistort_normalized(target, coefficients):
+    """Invert Brown–Conrady distortion with bounded damped Newton steps."""
+    target = np.asarray(target, dtype=np.float64)
+    if coefficients is None:
+        return target
+    point = target.copy()
+    for _ in range(30):
+        forward = _distort_normalized(point, coefficients)
+        if forward is None:
+            return None
+        residual = forward[0] - target
+        error = float(np.linalg.norm(residual, ord=np.inf))
+        if error <= 1e-12:
+            return point
+        try:
+            step = np.linalg.solve(forward[1], residual)
+        except np.linalg.LinAlgError:
+            return None
+        accepted = False
+        scale = 1.0
+        for _ in range(13):
+            candidate = point - scale*step
+            trial = _distort_normalized(candidate, coefficients)
+            if trial is not None and np.linalg.norm(trial[0] - target, ord=np.inf) < error:
+                point = candidate
+                accepted = True
+                break
+            scale *= 0.5
+        if not accepted:
+            return None
+    forward = _distort_normalized(point, coefficients)
+    if forward is not None and np.linalg.norm(forward[0] - target, ord=np.inf) <= 1e-12:
+        return point
+    return None
+
+
+def _make_context(vertices, faces, K, T, *, distortion_model="none", distortion_coefficients=None):
+    coefficients = scene_distortion_coefficients({"distortion_model": distortion_model,
+                                                   "distortion_coefficients": distortion_coefficients})
+    padded_coefficients = None
+    if coefficients is not None and any(coefficients):
+        padded_coefficients = np.pad(np.asarray(coefficients, dtype=np.float64),
+                                     (0, 8 - len(coefficients)))
     k, transform = _validate_camera(K, T)
     v, f, locator, normals = _locator(vertices, faces)
     R = transform[:3, :3]
@@ -68,6 +136,7 @@ def _make_context(vertices, faces, K, T):
         "bounds_min": lo, "bounds_max": hi,
         "ray_margin": max(1e-7, float(np.linalg.norm(hi - lo)) * 1e-9),
         "face_normals": normals,
+        "distortion_coefficients": padded_coefficients,
     }
 
 
@@ -78,6 +147,10 @@ def _hit(pixel, image_size, context):
     if not np.isfinite([u, vv]).all() or not (0 <= u < w and 0 <= vv < h):
         return {"status":"invalid_input","reason":"pixel_out_of_bounds","workpiece_xyz_mm":None,"normal_workpiece":None,"face_id":None,"distance_mm":None}
     dc = context["inverse_K"] @ np.array([u, vv, 1.0])
+    undistorted = _undistort_normalized(dc[:2], context["distortion_coefficients"])
+    if undistorted is None:
+        return {"status":"invalid_input","reason":"distortion_not_invertible","workpiece_xyz_mm":None,"normal_workpiece":None,"face_id":None,"distance_mm":None}
+    dc[:2] = undistorted
     dc /= np.linalg.norm(dc)
     origin = context["camera_origin"]
     direction = context["rotation_transpose"] @ dc
@@ -137,18 +210,22 @@ def _chord_deviation(first, last, interior):
     return float(np.max(np.linalg.norm(delta, axis=1)))
 
 
-def project_point(vertices, faces, K, T_camera_from_workpiece, pixel, image_size):
+def project_point(vertices, faces, K, T_camera_from_workpiece, pixel, image_size, *,
+                  distortion_model="none", distortion_coefficients=None):
     """Project one original-image pixel; mesh coordinates and distances are mm."""
-    context = _make_context(vertices, faces, K, T_camera_from_workpiece)
+    context = _make_context(vertices, faces, K, T_camera_from_workpiece,
+                            distortion_model=distortion_model, distortion_coefficients=distortion_coefficients)
     return _hit(pixel, image_size, context)
 
 
 def project_annotations(vertices, faces, K, T_camera_from_workpiece, annotations, image_size,
                         *, mesh_revision=None, check_cancelled: Callable[[], None] | None = None,
-                        surface_tolerance_mm=0.1, max_pixel_step=2.0,
+                        surface_tolerance_mm=0.1, max_pixel_step=6.0,
                         max_subdivision_depth=12, max_samples_per_contour=20000,
-                        max_normal_change_degrees=20.0):
-    context = _make_context(vertices, faces, K, T_camera_from_workpiece)
+                        max_normal_change_degrees=20.0, distortion_model="none",
+                        distortion_coefficients=None):
+    context = _make_context(vertices, faces, K, T_camera_from_workpiece,
+                            distortion_model=distortion_model, distortion_coefficients=distortion_coefficients)
     points=[]; contours=[]; diagnostics=[]
     for ann in annotations:
         if check_cancelled: check_cancelled()
@@ -249,12 +326,15 @@ def project_scene(vertices, faces, scene, *, mesh_revision=None, check_cancelled
     """Validate a scene manifest and project its annotations against supplied mesh arrays."""
     validate_scene(scene)
     image, camera, mesh = scene["image"], scene["camera"], scene["mesh"]
+    distortion_coefficients = scene_distortion_coefficients(camera)
     declared_revision = scene_mesh_revision(scene)
     if mesh_revision is not None and declared_revision != mesh_revision:
         raise ValueError("stale_mesh")
     result = project_annotations(
         vertices, faces, camera["K"], camera["T_camera_from_workpiece"], scene["annotations"],
         (image["width"], image["height"]), mesh_revision=declared_revision, check_cancelled=check_cancelled,
+        distortion_model=camera.get("distortion_model", "none"),
+        distortion_coefficients=list(distortion_coefficients) if distortion_coefficients is not None else None,
     )
     result.update(
         camera_id=camera.get("camera_id"),
