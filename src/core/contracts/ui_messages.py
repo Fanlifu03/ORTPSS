@@ -14,6 +14,11 @@ DEFECT_PROJECT_ACTION = "defect.project"
 POSE_UNDO_ACTION = "model.pose.undo"
 POSE_REDO_ACTION = "model.pose.redo"
 POSE_HISTORY_ACTIONS = (POSE_UNDO_ACTION, POSE_REDO_ACTION)
+POSE_PLAYBACK_ACTION = "model.pose.history.apply"
+POSE_RECEIPT_QUERY = "model.pose.history.query"
+POSE_RECEIPT_ACK = "model.pose.history.ack"
+POSE_SESSION_CLOSE = "model.pose.history.close"
+POSE_WORKBENCH_ACTIONS = (POSE_PLAYBACK_ACTION, POSE_RECEIPT_QUERY, POSE_RECEIPT_ACK, POSE_SESSION_CLOSE)
 
 
 @dataclass

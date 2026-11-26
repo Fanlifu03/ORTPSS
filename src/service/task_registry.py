@@ -3,7 +3,10 @@
 from functools import partial
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Literal
-from core.contracts.ui_messages import POSE_REDO_ACTION, POSE_UNDO_ACTION
+from core.contracts.ui_messages import (
+    POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_REDO_ACTION,
+    POSE_SESSION_CLOSE, POSE_UNDO_ACTION,
+)
 from .execution.one_shot_compute.stl_import_module import block_name_for
 
 ExecutionMode = Literal["short", "long", "direct"]
@@ -56,6 +59,10 @@ def build_task_specs(manager: Any, overrides: dict[str, Callable[..., Any]] | No
         "surface_projection": TaskSpec(manager._handle_surface_projection, "long", "defect.project", clear_params=True),
         POSE_UNDO_ACTION: TaskSpec(partial(manager._handle_model_transform, history_action=POSE_UNDO_ACTION), "long", POSE_UNDO_ACTION, "pose", pose_state=True),
         POSE_REDO_ACTION: TaskSpec(partial(manager._handle_model_transform, history_action=POSE_REDO_ACTION), "long", POSE_REDO_ACTION, "pose", pose_state=True),
+        POSE_PLAYBACK_ACTION: TaskSpec(manager._handle_model_transform, "long", POSE_PLAYBACK_ACTION, "pose", pose_state=True),
+        POSE_RECEIPT_QUERY: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_RECEIPT_QUERY), "direct"),
+        POSE_RECEIPT_ACK: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_RECEIPT_ACK), "direct"),
+        POSE_SESSION_CLOSE: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_SESSION_CLOSE), "direct"),
         "config_apply": TaskSpec(manager._handle_config_apply),
     }
     for kind, handler in (overrides or {}).items():

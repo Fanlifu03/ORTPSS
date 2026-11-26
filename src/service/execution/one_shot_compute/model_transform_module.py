@@ -20,6 +20,7 @@ from collections.abc import Callable
 from concurrent.futures import Future
 from copy import deepcopy
 from typing import Any
+from uuid import uuid4
 
 from core.contracts.model_messages import ModelUpdated
 from core.contracts.ui_messages import POSE_UNDO_ACTION
@@ -90,6 +91,9 @@ class ModelTransformModule:
         on_error: Callable[[str, BaseException], None] | None = None,
         begin_commit: Callable[[], None] | None = None,
         history_action: str | None = None,
+        *, pose_operation_id: str | None = None, history_playback: dict | None = None,
+        expected_version: int | None = None, expected_workpiece_frame_id: str | None = None,
+        on_pose_commit: Callable[[dict], None] | None = None,
     ) -> Future | None:
         """应用位姿变换：单任务读-变-写，异步执行并重渲染。
 
@@ -122,6 +126,8 @@ class ModelTransformModule:
             matrix,
             begin_commit,
             history_action,
+            pose_operation_id, history_playback, expected_version, expected_workpiece_frame_id,
+            on_pose_commit,
             on_progress=on_progress,
             on_error=on_error,
         )
@@ -144,6 +150,9 @@ class ModelTransformModule:
         self, requester: str, block_name: str, matrix: list[float] | None,
         begin_commit: Callable[[], None] | None = None,
         history_action: str | None = None,
+        pose_operation_id: str | None = None, history_playback: dict | None = None,
+        expected_version: int | None = None, expected_workpiece_frame_id: str | None = None,
+        on_pose_commit: Callable[[dict], None] | None = None,
     ) -> Any:
         """在服务层线程中：读 mesh -> apply_transform -> 重算 PCA -> 直写 -> 重渲染。
 
@@ -166,11 +175,22 @@ class ModelTransformModule:
         mesh = values["mesh"]
         source = values["source"]
         workpiece_frame_id = values["workpiece_frame_id"]
+        if expected_version is not None and version != expected_version:
+            raise RuntimeError("模型版本已变化，请重新执行历史操作")
+        if expected_workpiece_frame_id is not None and workpiece_frame_id != expected_workpiece_frame_id:
+            raise RuntimeError("工件坐标系已变化，历史操作已失效")
         if mesh is None:
             raise ValueError(f"no mesh in block: {block_name!r}")
         source_path = mesh.metadata.get("source_path")
+        old_pca = values["pca"]
 
         history = self._pose_history.get(block, version)
+        if history_playback is not None:
+            return self._playback_job(
+                block, block_name, version, mesh, source, workpiece_frame_id, source_path,
+                history_playback, begin_commit, on_pose_commit, display,
+            )
+        menu_before = self._pose_history.capture_branch(block, version) if pose_operation_id else None
         inverse = None
         if history_action:
             undoing = history_action == POSE_UNDO_ACTION
@@ -188,12 +208,16 @@ class ModelTransformModule:
                 if begin_commit is not None:
                     begin_commit()
                 result = ModelUpdated(block_name, source or block_name, version, mesh,
+                                      restoring_pose=bool(pose_operation_id),
                                       workpiece_frame_id=workpiece_frame_id, source_path=source_path)
+                self._emit_pose_receipt(on_pose_commit, pose_operation_id, block, block_name,
+                                        workpiece_frame_id, version, committed=False, reversible=False,
+                                        reason="identity_transform")
                 if display is not None:
                     display.dispatch_result(result)
                 return mesh
             inverse = self._reversible_inverse(transform)
-            old_pca = values["pca"]
+        old_mesh = mesh
         mesh = mesh.copy()
         mesh.apply_transform(transform)
         if not history_action:
@@ -208,6 +232,8 @@ class ModelTransformModule:
             )
             if not history_action and inverse is not None else None
         )
+        if prepared_record is not None:
+            prepared_record.pose_operation_id = pose_operation_id or uuid4().hex
         if begin_commit is not None:
             begin_commit()
         with self._pose_history.commit_guard(block):
@@ -218,13 +244,13 @@ class ModelTransformModule:
                 if not self._pose_history.commit_history_move(block, new_version, undo=undoing):
                     raise RuntimeError("位姿历史在提交期间发生变化")
             elif inverse is None:
-                self._pose_history.invalidate(block)
+                self._pose_history.reset_menu(block, new_version)
             else:
                 try:
                     self._pose_history.record_prepared(block, prepared_record, new_version)
                 except Exception as exc:
                     # A committed model remains successful even if bookkeeping fails.
-                    self._pose_history.invalidate(block)
+                    self._pose_history.reset_menu(block, new_version)
                     if self._log_service is not None:
                         self._log_service({
                             "event": "pose_history_record_failed",
@@ -232,13 +258,129 @@ class ModelTransformModule:
                             "version": new_version,
                             "error": str(exc),
                         })
+            self._pose_history.set_logical_endpoint(block, pose_operation_id or uuid4().hex, new_version)
+            if pose_operation_id:
+                self._record_workbench_pose(
+                    block, block_name, workpiece_frame_id, new_version, pose_operation_id,
+                    history_action, menu_before, old_mesh, old_pca, mesh, pca, transform, on_pose_commit,
+                )
         result = ModelUpdated(block_name, source or block_name, new_version, mesh,
-                              restoring_pose=bool(history_action), workpiece_frame_id=workpiece_frame_id,
+                              restoring_pose=bool(history_action or pose_operation_id), workpiece_frame_id=workpiece_frame_id,
                               source_path=source_path)
         # The published mesh is now immutable by convention; future operations copy it first.
         if display is not None:
             display.dispatch_result(result)
         return mesh
+
+    def _record_workbench_pose(
+        self, block, block_name, frame, version, operation_id, history_action, menu_before,
+        old_mesh, old_pca, mesh, pca, transform, on_pose_commit,
+    ):
+        evicted = None
+        reason = None
+        try:
+            inverse = self._reversible_inverse(transform)
+            exact = inverse is None and self._pose_history.retain_snapshot(
+                block, operation_id, (old_mesh, old_pca), (mesh, pca),
+            )
+            reversible = inverse is not None or exact
+            if reversible:
+                evicted = self._pose_history.store_operation_state(block, operation_id, {
+                    "frame": frame,
+                    "independent_menu": bool(history_action),
+                    "before": menu_before,
+                    "after": self._pose_history.capture_branch(block, version),
+                    "inverse": inverse,
+                    "forward": transform,
+                    "old_pca": deepcopy(old_pca),
+                    "new_pca": deepcopy(pca),
+                })
+            else:
+                reason = "snapshot_budget_exceeded"
+        except Exception:
+            reversible = False
+            reason = "pose_recovery_retention_failed"
+            self._pose_history.discard_operation(block, operation_id)
+        self._emit_pose_receipt(
+            on_pose_commit, operation_id, block, block_name, frame, version,
+            committed=True, reversible=reversible,
+            reason=reason, evicted_operation_id=evicted,
+        )
+
+    def _emit_pose_receipt(self, callback, operation_id, block, block_name, frame, version,
+                           *, committed, reversible, reason=None, evicted_operation_id=None):
+        if callback is not None:
+            callback({
+                "pose_operation_id": operation_id, "committed": committed, "effect": committed,
+                "reversible": reversible, "block": block_name, "workpiece_frame_id": frame,
+                "version": version, "reason": reason,
+                "menu_snapshot": self._pose_history.menu_snapshot(block, version),
+                "evicted_operation_id": evicted_operation_id,
+            })
+
+    def _playback_job(self, block, block_name, version, mesh, source, frame, source_path,
+                      playback, begin_commit, on_pose_commit, display):
+        operation_id = playback.get("pose_operation_id")
+        direction = playback.get("direction")
+        if direction not in ("undo", "redo"):
+            raise ValueError("invalid pose playback direction")
+        operation = self._pose_history.operation_state(block, operation_id)
+        if operation is None or operation["frame"] != frame:
+            raise ValueError("位姿操作不存在或恢复内容已失效")
+        undoing = direction == "undo"
+        before, after = operation["before"], operation["after"]
+        expected = after if undoing else before
+        current = self._pose_history.capture_branch(block, version)
+        if current["logical_endpoint"] != expected["logical_endpoint"]:
+            raise RuntimeError("逻辑位姿终点已变化，历史操作已失效")
+        target = self._playback_menu(current, before, after, operation_id, undoing,
+                                     independent_menu=operation["independent_menu"])
+        replacement = self._pose_history.prepare_menu(target, version + 1)
+        if operation["inverse"] is None:
+            endpoint = self._pose_history.snapshot_for(block, operation_id, direction)
+            if endpoint is None:
+                raise ValueError("位姿操作没有可用的精确恢复快照")
+            mesh, pca = endpoint
+        else:
+            mesh = mesh.copy()
+            mesh.apply_transform(operation["inverse"] if undoing else operation["forward"])
+            pca = deepcopy(operation["old_pca"] if undoing else operation["new_pca"])
+        if begin_commit is not None:
+            begin_commit()
+        with self._pose_history.commit_guard(block):
+            if self._pose_history.operation_state(block, operation_id) is not operation:
+                raise RuntimeError("位姿操作的恢复记录已失效")
+            new_version = block.set_if_version(version, {"pca": pca, "mesh": mesh})
+            if new_version is None:
+                raise RuntimeError("模型版本已变化，请重新选择并重试")
+            self._pose_history.install_menu(block, target, new_version, replacement)
+            self._emit_pose_receipt(on_pose_commit, operation_id, block, block_name, frame, new_version,
+                                    committed=True, reversible=True)
+        if display is not None:
+            display.dispatch_result(ModelUpdated(
+                block_name, source or block_name, new_version, mesh, restoring_pose=True,
+                workpiece_frame_id=frame, source_path=source_path,
+            ))
+        return mesh
+
+    @staticmethod
+    def _playback_menu(current, before, after, operation_id, undoing, *, independent_menu):
+        target = before if undoing else after
+        if independent_menu:
+            return target
+        if not any(getattr(step, "pose_operation_id", None) == operation_id for step in after["records"]):
+            return target
+        cursor = current["cursor"]
+        index = cursor - 1 if undoing else cursor
+        if (current["branch"] == after["branch"] and 0 <= index < len(current["records"])
+                and getattr(current["records"][index], "pose_operation_id", None) == operation_id):
+            return dict(current, cursor=cursor + (-1 if undoing else 1),
+                        logical_endpoint=target["logical_endpoint"])
+        return dict(after, cursor=after["cursor"] - int(undoing),
+                    logical_endpoint=target["logical_endpoint"])
+
+    def release_history_session(self, session: str) -> None:
+        self._pose_history.release_session(session)
 
     @staticmethod
     def _reversible_inverse(transform):

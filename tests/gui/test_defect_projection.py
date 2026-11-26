@@ -155,8 +155,18 @@ def test_projection_and_stale_overlay(monkeypatch, tmp_path, scene_name, mesh_na
         assert not added and not dialog.project.isEnabled()
         assert "已失效" in dialog.status.text()
         assert controller._layers._empty.text() == controller._layer_state
+        # A stale binding makes the draft non-runnable, but preserves the authored
+        # scene so it can be recovered after loading a matching mesh revision.
+        stale_scene = dialog._scene
+        assert stale_scene is not None
+        stale_annotations = dialog._annotations()
+        stale_camera = dict(stale_scene["camera"])
+        stale_image = dict(stale_scene["image"])
         assert not dialog.load_scene(manifest)
-        assert dialog._scene is None
+        assert dialog._scene is stale_scene
+        assert dialog._annotations() == stale_annotations
+        assert dialog._scene["camera"] == stale_camera
+        assert dialog._scene["image"] == stale_image
         assert not dialog.project.isEnabled()
 
         controller.submit(RESOURCE_RELEASE_ACTION, {"block": block})

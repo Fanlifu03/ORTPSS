@@ -1,4 +1,4 @@
-"""Acceptance on native distorted PhoXi pixels and desk-frame STL geometry."""
+"""Acceptance on native distorted pixels and camera/table-frame STL geometry."""
 import json
 from pathlib import Path
 
@@ -18,11 +18,12 @@ def read_json(path):
 
 
 def scene_pairs():
-    for case in read_json(ROOT / "index.json")["cases"]:
+    index = read_json(ROOT / "index.json")
+    for case in index["cases"] + index["camera_frame_cases"]:
         for kind in ("scan", "field", "rim"):
             if kind + "_scene" in case:
                 yield pytest.param(case[kind + "_scene"], case[kind + "_truth"],
-                                   id=f"{case['frame']}-{kind}")
+                                   id=f"{case['frame']}-{kind}-{case.get('coordinate_frame', 'table')}")
 
 
 def native_pixels(workpiece_xyz, camera):
@@ -52,7 +53,25 @@ def test_phoxi_projection(scene_name, truth_name):
     assert any(camera["distortion_coefficients"])
     assert camera["distortion_order"] == ["k1", "k2", "p1", "p2", "k3"]
     assert camera["K"] == ref_camera["K"]
-    assert camera["T_camera_from_workpiece"] == ref_camera["T_camera_from_workpiece"]
+    is_camera_frame = truth.get("coordinate_frame") == "camera"
+    expected_transform = np.eye(4).tolist() if is_camera_frame else ref_camera["T_camera_from_workpiece"]
+    assert camera["T_camera_from_workpiece"] == expected_transform
+    if is_camera_frame:
+        table_scene = read_json(ROOT / truth["source_table_scene"])
+        table_truth = read_json(ROOT / truth["source_table_truth"])
+        assert scene["annotations"] == table_scene["annotations"]
+        transform = np.asarray(table_scene["camera"]["T_camera_from_workpiece"])
+        table_mesh = trimesh.load_mesh(path.parent / table_scene["mesh"]["uri"], process=False)
+        camera_mesh = trimesh.load_mesh(path.parent / scene["mesh"]["uri"], process=False)
+        transformed_vertices = table_mesh.vertices @ transform[:3, :3].T + transform[:3, 3]
+        assert np.array_equal(table_mesh.faces, camera_mesh.faces)
+        assert np.linalg.norm(camera_mesh.vertices - transformed_vertices, axis=1).max() <= 0.0003
+        for camera_ref, table_ref in zip(truth["points"], table_truth["points"], strict=True):
+            if camera_ref["status"] == "hit":
+                expected_xyz = transform[:3, :3] @ table_ref["xyz_mm"] + transform[:3, 3]
+                assert np.allclose(camera_ref["xyz_mm"], expected_xyz, rtol=0, atol=1e-8)
+                if "measured_camera_xyz_mm" in camera_ref:
+                    assert camera_ref["xyz_mm"] == camera_ref["measured_camera_xyz_mm"]
     image_path = path.parent / scene["image"]["uri"]
     point_refs = {ref["annotation_id"]: ref for ref in truth["points"]}
     with Image.open(image_path) as photo:

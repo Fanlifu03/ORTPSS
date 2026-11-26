@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from core.contracts.ui_messages import (
     DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS,
+    POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_SESSION_CLOSE,
     RESOURCE_RELEASE_ACTION, TASK_CANCEL_ACTION,
 )
 
@@ -13,6 +14,24 @@ from .ui_shell import reply_to
 def workbench_operations(biz):
     def publish(reply, status, message, **payload):
         biz.on_result(replace(reply, status=status, message=message, payload=payload))
+
+    def pose_capture(payload, details):
+        capture = _pose_capture(payload)
+        if capture:
+            capture["on_pose_status"] = details.update
+        return capture
+
+    def pose_reply(reply, accepted, message, details):
+        messages = {
+            "limit": "待对账的位姿操作已达上限，请稍后重试。",
+            "conflict": "操作号已用于不同的位姿参数。",
+            "closed": "位姿历史会话已关闭。",
+            "retired": "位姿操作已确认。",
+            "duplicate": "位姿操作已完成。",
+            "pending": "位姿操作仍在执行。",
+        }
+        publish(reply, "accepted" if accepted else "rejected",
+                messages.get(details.get("pose_receipt_status"), message), **details)
 
     def cancel(signal):
         reply = _reply_envelope(signal)
@@ -35,18 +54,27 @@ def workbench_operations(biz):
             publish(reply, "rejected", "请选择有效的动态内存块。")
             return False
 
-        def finished(released, message, revision):
+        def finished(released, message, revision, receipt_details=None):
+            receipt_details = receipt_details or {}
             publish(
                 reply, "succeeded" if released else "rejected", message,
                 block=block, revision=revision,
+                **receipt_details,
             )
+
+        details = {}
+        tracked = pose_capture(_payload(signal), details)
+        if _payload(signal).get("retained") is True:
+            tracked["retained"] = True
 
         accepted = biz.service_scheduler.send_signal(
             reply.request_id, "resource_release", block_name=block, on_result=finished,
             request_context=_request_context(signal, reply),
+            **tracked,
         )
         if not accepted:
-            publish(reply, "rejected", "资源释放请求提交失败。")
+            pose_reply(reply, False, "资源释放请求提交失败。", details) if tracked else publish(
+                reply, "rejected", "资源释放请求提交失败。")
         return accepted
 
     def pose_history(signal):
@@ -54,13 +82,16 @@ def workbench_operations(biz):
         if reply is None:
             return False
         block = _target(signal, "block")
+        details = {}
         accepted = bool(block and biz.service_scheduler.send_signal(
             reply.request_id, reply.action_id, block_name=block,
             request_context=_request_context(signal, reply),
+            **pose_capture(_payload(signal), details),
         ))
-        publish(
-            reply, "accepted" if accepted else "rejected",
+        pose_reply(
+            reply, accepted,
             "已提交模型位姿历史操作。" if accepted else "无法提交模型位姿历史操作。",
+            details,
         )
         return accepted
 
@@ -77,21 +108,60 @@ def workbench_operations(biz):
             accepted = biz.service_scheduler.send_signal(
                 reply.request_id, "stl_import", path=path,
                 request_context=_request_context(signal, reply),
+                **pose_capture(payload, (details := {})),
+                **({key: payload[key] for key in ("allow_loss", "expected_source_sha256") if key in payload}),
             )
-            publish(reply, "accepted" if accepted else "rejected",
-                    "已提交 STL 导入任务。" if accepted else "STL 导入任务提交失败。")
+            if payload.get("history_session"):
+                pose_reply(reply, accepted, "已提交 STL 导入任务。" if accepted else "STL 导入任务提交失败。", details)
+            else:
+                publish(reply, "accepted" if accepted else "rejected",
+                        "已提交 STL 导入任务。" if accepted else "STL 导入任务提交失败。")
             return bool(accepted)
         block = payload.get("block")
         matrix = payload.get("matrix")
         if not isinstance(block, str) or not block.strip() or not isinstance(matrix, list) or len(matrix) != 16:
             publish(reply, "rejected", "模型位姿参数无效。")
             return False
+        details = {}
         accepted = biz.service_scheduler.send_signal(
             reply.request_id, "model_transform", block_name=block, matrix=matrix,
             request_context=_request_context(signal, reply),
+            **pose_capture(payload, details),
         )
-        publish(reply, "accepted" if accepted else "rejected",
-                "已提交模型位姿变换。" if accepted else "模型位姿变换提交失败。")
+        pose_reply(reply, accepted, "已提交模型位姿变换。" if accepted else "模型位姿变换提交失败。", details)
+        return bool(accepted)
+
+    def play_pose(signal):
+        reply = _reply_envelope(signal)
+        if reply is None:
+            return False
+        payload = _payload(signal)
+        block = _target(signal, "block")
+        operation_id = _target(signal, "pose_operation_id")
+        direction = payload.get("direction")
+        details = {}
+        capture = pose_capture(payload, details)
+        accepted = bool(block and operation_id and direction in ("undo", "redo") and capture
+                        and biz.service_scheduler.send_signal(
+                            reply.request_id, POSE_PLAYBACK_ACTION, block_name=block,
+                            history_playback={"pose_operation_id": operation_id, "direction": direction},
+                            request_context=_request_context(signal, reply), **capture,
+                        ))
+        pose_reply(reply, accepted, "正在处理工作台位姿历史。" if accepted else "无法提交工作台位姿历史操作。", details)
+        return accepted
+
+    def pose_receipt(signal):
+        reply = _reply_envelope(signal)
+        if reply is None:
+            return False
+        payload = _payload(signal)
+        accepted = biz.service_scheduler.send_signal(
+            reply.request_id, reply.action_id, history_session=payload.get("history_session"),
+            operation_number=payload.get("operation_number"),
+            on_result=lambda details: publish(reply, "succeeded", "", **details),
+        )
+        if not accepted:
+            publish(reply, "rejected", "历史回执服务不可用。")
         return bool(accepted)
 
     def defect_action(signal):
@@ -133,6 +203,8 @@ def workbench_operations(biz):
         TASK_CANCEL_ACTION: cancel,
         RESOURCE_RELEASE_ACTION: release,
         **dict.fromkeys(POSE_HISTORY_ACTIONS, pose_history),
+        POSE_PLAYBACK_ACTION: play_pose,
+        **dict.fromkeys((POSE_RECEIPT_QUERY, POSE_RECEIPT_ACK, POSE_SESSION_CLOSE), pose_receipt),
         "import.workpiece": model_action,
         "model.transform": model_action,
         DEFECT_IMPORT_ACTION: defect_action,
@@ -158,6 +230,17 @@ def _payload(signal):
     request = signal.get("request")
     payload = request.get("payload") if isinstance(request, dict) else None
     return payload if isinstance(payload, dict) else {}
+
+
+def _pose_capture(payload):
+    if "history_session" not in payload:
+        return {}
+    return {
+        "history_session": payload["history_session"],
+        "operation_number": payload.get("operation_number"),
+        "expected_version": payload.get("expected_version"),
+        "expected_workpiece_frame_id": payload.get("workpiece_frame_id"),
+    }
 
 
 def _request_context(signal, reply):

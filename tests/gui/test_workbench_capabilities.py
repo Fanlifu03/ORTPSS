@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from core.contracts.ui_messages import CAPABILITIES_ACTION, CommandReply
+from core.contracts.ui_messages import CAPABILITIES_ACTION, CommandReply, POSE_WORKBENCH_ACTIONS
 from interaction.gui.actions import ACTION_SPECS
 from interaction.gui.command_gateway import CommandGateway
 from main import build_app_context, build_preview_context
@@ -51,10 +51,11 @@ def test_workbench_capability_inventory_and_unavailable_commands(mode, monkeypat
         assert inventory.status == "succeeded"
         rows = inventory.payload["capabilities"]
         capabilities = {row["action_id"]: row["available"] for row in rows}
-        expected_connected = CONNECTED_ACTIONS if mode == "normal" else set()
+        expected_connected = CONNECTED_ACTIONS | set(POSE_WORKBENCH_ACTIONS) if mode == "normal" else set()
+        expected_inventory = registered | {"model.transform", *POSE_WORKBENCH_ACTIONS}
         assert len(rows) == len(capabilities)
         assert capabilities == {
-            action_id: action_id in expected_connected for action_id in registered | {"model.transform"}
+            action_id: action_id in expected_connected for action_id in expected_inventory
         }
 
         for action_id in sorted(set(capabilities) - expected_connected):

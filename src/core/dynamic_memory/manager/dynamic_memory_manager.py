@@ -54,6 +54,31 @@ class DynamicMemoryManager:
             self._deallocator.deallocate(block)
             return True
 
+    def detach_block(self, name: str, expected_block: Any) -> bool:
+        """Remove an active name while preserving the exact block object."""
+        with self._lock:
+            if self._blocks.get(name) is not expected_block:
+                return False
+            self._blocks.pop(name)
+            return True
+
+    def attach_block(self, name: str, block: Any) -> bool:
+        """Reattach a retained block without allocating or changing its identity."""
+        with self._lock:
+            if block is None or getattr(block, "closed", False):
+                return False
+            current = self._blocks.get(name)
+            if current is not None and current is not block:
+                return False
+            self._blocks[name] = block
+            return True
+
+    @contextmanager
+    def guard_lifecycle(self):
+        """Serialize attach/detach decisions with manager lifecycle changes."""
+        with self._lock:
+            yield
+
     def get_block(self, name: str) -> Any | None:
         """获取动态内存块。"""
         with self._lock:

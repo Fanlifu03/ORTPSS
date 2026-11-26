@@ -212,10 +212,10 @@ def test_default_task_registry_has_all_current_kinds():
         "compute", "stl_import", "simulation_start", "simulation_stop", "simulation_step",
         "comm_send", "allocate", "read", "write", "display", "resource_monitor",
         "resource_release", "model_transform", "surface_projection", "model.pose.undo",
-        "model.pose.redo", "config_apply",
+        "model.pose.redo", "config_apply", "model.pose.history.apply",
+        "model.pose.history.query", "model.pose.history.ack", "model.pose.history.close",
     }
     assert set(service._task_specs()) == expected
-    assert len(expected) == 17
 
 
 def test_service_terminal_cache_is_bounded_and_keeps_active_tasks():

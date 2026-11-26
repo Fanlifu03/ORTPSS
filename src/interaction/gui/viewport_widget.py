@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget
 
 from interaction.gui.viewport.gizmo_drag_session import GizmoDragSession
@@ -65,6 +65,10 @@ class _LeftClick:
 class ViewportWidget(QWidget):
     """3D 视口：pyvistaqt QtInteractor 实时渲染。"""
 
+    camera_interaction_started = Signal(str)
+    camera_interaction_finished = Signal()
+    camera_interaction_cancelled = Signal()
+
     def __init__(
         self,
         parent: Any | None = None,
@@ -101,6 +105,11 @@ class ViewportWidget(QWidget):
         self._prev_style: Any = None
         self._interaction_style: Any = None
         self._move_observer: int | None = None
+        self._camera_start_observer: int | None = None
+        self._camera_end_observer: int | None = None
+        self._camera_before: tuple | None = None
+        self._wheel_before: tuple | None = None
+        self._handling_wheel = False
         self._left_click: _LeftClick | None = None
         self._click_generation = 0
         self._gizmo_owns_left = False
@@ -114,6 +123,10 @@ class ViewportWidget(QWidget):
         self._frame_timer = QTimer(self)
         self._frame_timer.setSingleShot(True)
         self._frame_timer.timeout.connect(self._render_frame)
+        self._wheel_timer = QTimer(self)
+        self._wheel_timer.setSingleShot(True)
+        self._wheel_timer.setInterval(250)
+        self._wheel_timer.timeout.connect(self.finish_camera_wheel)
         layout.setContentsMargins(0, 0, 0, 0)
         self._placeholder = QLabel("3D 视口（pyvistaqt 实时渲染）")
         self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -129,11 +142,30 @@ class ViewportWidget(QWidget):
             class _ViewportInteractor(QtInteractor):
                 def focusOutEvent(self, event: Any) -> None:
                     viewport.cancel_click_selection()
+                    viewport.finish_camera_wheel()
                     super().focusOutEvent(event)
 
                 def leaveEvent(self, event: Any) -> None:
                     viewport.cancel_click_selection()
+                    viewport.finish_camera_wheel()
                     super().leaveEvent(event)
+
+                def wheelEvent(self, event: Any) -> None:
+                    viewport._camera_wheel(event, super().wheelEvent)
+
+                def keyPressEvent(self, event: Any) -> None:
+                    reset = event.key() == Qt.Key.Key_R and event.modifiers() in (
+                        Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier,
+                    )
+                    if not reset or viewport.camera_drag_active():
+                        super().keyPressEvent(event)
+                        return
+                    viewport.finish_camera_wheel()
+                    viewport.camera_interaction_started.emit("适配视图")
+                    try:
+                        super().keyPressEvent(event)
+                    finally:
+                        viewport.camera_interaction_finished.emit()
 
             self._interactor = _ViewportInteractor(self, auto_update=False)
             layout.removeWidget(self._placeholder)
@@ -169,6 +201,77 @@ class ViewportWidget(QWidget):
     def interactor(self) -> Any | None:
         """实时渲染交互窗口（pyvistaqt QtInteractor）。"""
         return self._interactor
+
+    def camera_state(self) -> tuple | None:
+        plotter = self._interactor
+        if plotter is None:
+            return None
+        camera = plotter.renderer.GetActiveCamera()
+        return (camera.GetPosition(), camera.GetFocalPoint(), camera.GetViewUp(),
+                camera.GetParallelProjection(), camera.GetParallelScale(), camera.GetViewAngle(),
+                camera.GetClippingRange(), camera.GetWindowCenter(), camera.GetUseHorizontalViewAngle())
+
+    def restore_camera_state(self, state: tuple) -> bool:
+        if self._interactor is None or self._closing:
+            return False
+        camera = self._interactor.renderer.GetActiveCamera()
+        position, focal_point, view_up, parallel, scale, angle, clipping, center, horizontal = state
+        camera.SetPosition(*position)
+        camera.SetFocalPoint(*focal_point)
+        camera.SetViewUp(*view_up)
+        camera.SetParallelProjection(parallel)
+        camera.SetParallelScale(scale)
+        camera.SetViewAngle(angle)
+        camera.SetClippingRange(*clipping)
+        camera.SetWindowCenter(*center)
+        camera.SetUseHorizontalViewAngle(horizontal)
+        self.render()
+        return True
+
+    def camera_drag_active(self) -> bool:
+        return self._camera_before is not None
+
+    def _camera_wheel(self, event, handle) -> None:
+        if self._closing or self.camera_drag_active() or self.is_dragging():
+            event.ignore()
+            return
+        phase = event.phase()
+        if phase == Qt.ScrollPhase.ScrollBegin:
+            self.finish_camera_wheel()
+        if self._wheel_before is None and phase != Qt.ScrollPhase.ScrollEnd:
+            self._wheel_before = self.camera_state()
+            if self._wheel_before is not None:
+                self.camera_interaction_started.emit("缩放视图")
+        self._handling_wheel = True
+        try:
+            handle(event)
+        finally:
+            self._handling_wheel = False
+        if phase == Qt.ScrollPhase.ScrollEnd:
+            self.finish_camera_wheel()
+        elif phase == Qt.ScrollPhase.NoScrollPhase and self._wheel_before is not None:
+            self._wheel_timer.start()
+
+    def finish_camera_wheel(self) -> None:
+        self._wheel_timer.stop()
+        if self._wheel_before is not None:
+            self._wheel_before = None
+            self.camera_interaction_finished.emit()
+
+    def cancel_camera_interaction(self) -> bool:
+        before = self._camera_before if self._camera_before is not None else self._wheel_before
+        if before is None:
+            return False
+        style = self._interaction_style
+        dragging = self.camera_drag_active()
+        self._camera_before = self._wheel_before = None
+        self._wheel_timer.stop()
+        self.cancel_click_selection()
+        if dragging and style is not None:
+            style.StopState()
+        self.restore_camera_state(before)
+        self.camera_interaction_cancelled.emit()
+        return True
 
     # ------------------------------------------------------------------
     # 基础场景
@@ -390,6 +493,25 @@ class ViewportWidget(QWidget):
         if source is not None:
             self.remove_model(source)
 
+    def set_model_visible(self, block: str, visible: bool) -> bool:
+        """Toggle a live model actor without removing its geometry registration."""
+        self.cancel_click_selection()
+        with self._lock:
+            identity = next((key for key, model in self._models.items()
+                             if model.get("block") == block), None)
+            meta = self._models.get(identity) if identity is not None else None
+            actor = meta.get("actor") if meta else None
+            plotter = self._interactor
+        if actor is None:
+            return False
+        actor.SetVisibility(bool(visible))
+        if not visible and self._selected_block == block:
+            self._show_bbox(plotter, None)
+        elif visible and self._selected_block == block:
+            self._show_bbox(plotter, actor)
+        self.render()
+        return True
+
     def restore_committed_transform(self, block: str) -> bool:
         """Discard a drag preview when its service-side transform did not commit."""
         with self._lock:
@@ -457,6 +579,8 @@ class ViewportWidget(QWidget):
                     pass
                 self._bbox_actor = None
             if actor is None:
+                return
+            if not actor.GetVisibility():
                 return
             import pyvista as pv
 
@@ -652,11 +776,29 @@ class ViewportWidget(QWidget):
 
     def _install_interaction_style(self) -> None:
         from pyvista.plotting.render_window_interactor import InteractorStyleTrackballCamera
+        from vtkmodules.vtkRenderingCore import VTKIS_DOLLY, VTKIS_PAN, VTKIS_ROTATE, VTKIS_SPIN, VTKIS_ZOOM
 
         plotter = self._interactor
         viewport = self
+        camera_labels = {
+            VTKIS_ROTATE: "旋转视图", VTKIS_PAN: "平移视图", VTKIS_SPIN: "调整视图方向",
+            VTKIS_DOLLY: "缩放视图", VTKIS_ZOOM: "缩放视图",
+        }
 
         class _ViewportStyle(InteractorStyleTrackballCamera):
+            def _camera_start(self, *_args: Any) -> None:
+                if not (viewport._gizmo_owns_left or viewport._handling_wheel or viewport._closing):
+                    viewport.finish_camera_wheel()
+                    viewport._camera_before = viewport.camera_state()
+                    if viewport._camera_before is not None:
+                        label = camera_labels.get(self.GetState(), "调整视角")
+                        viewport.camera_interaction_started.emit(label)
+
+            def _camera_end(self, *_args: Any) -> None:
+                before, viewport._camera_before = viewport._camera_before, None
+                if before is not None and not viewport._closing:
+                    viewport.camera_interaction_finished.emit()
+
             # PyVista's capture mixin already delivers press and release here.
             def OnLeftButtonDown(self) -> None:
                 viewport.cancel_click_selection()
@@ -722,12 +864,16 @@ class ViewportWidget(QWidget):
         style = _ViewportStyle(plotter.iren)
         self._prev_style = plotter.iren.style
         self._move_observer = style.AddObserver("MouseMoveEvent", style.on_move)
+        self._camera_start_observer = style.AddObserver("StartInteractionEvent", style._camera_start)
+        self._camera_end_observer = style.AddObserver("EndInteractionEvent", style._camera_end)
         self._interaction_style = style
         plotter.iren.style = style
 
     def _restore_interaction_style(self) -> None:
         style, self._interaction_style = self._interaction_style, None
         observer, self._move_observer = self._move_observer, None
+        start_observer, self._camera_start_observer = self._camera_start_observer, None
+        end_observer, self._camera_end_observer = self._camera_end_observer, None
         previous, self._prev_style = self._prev_style, None
         self.cancel_click_selection()
         self._gizmo_owns_left = False
@@ -735,6 +881,13 @@ class ViewportWidget(QWidget):
             return
         if observer is not None:
             style.RemoveObserver(observer)
+        if start_observer is not None:
+            style.RemoveObserver(start_observer)
+        if end_observer is not None:
+            style.RemoveObserver(end_observer)
+        self._camera_before = None
+        self._wheel_before = None
+        self._wheel_timer.stop()
         plotter = self._interactor
         if plotter is not None and plotter.iren.style is style:
             plotter.iren.style = previous

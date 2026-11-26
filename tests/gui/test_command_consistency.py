@@ -1,7 +1,7 @@
 """Regression checks for the workbench command and model identity boundaries."""
 from pathlib import Path
 import sys
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import pytest
 
@@ -70,7 +70,7 @@ def test_import_path_is_one_stl_task_at_the_business_boundary():
     assert len(replies) == 1 and replies[0].status == "accepted"
 
 
-def test_gui_import_multiselect_submits_one_command_per_path():
+def test_gui_import_multiselect_passes_all_paths_as_one_batch():
     from interaction.gui.main_window import MainWindow
 
     controller = Mock()
@@ -83,10 +83,7 @@ def test_gui_import_multiselect_submits_one_command_per_path():
     MainWindow._on_import_stl(view)
     task_dock.show.assert_called_once_with()
     task_dock.raise_.assert_called_once_with()
-    assert controller.submit.call_args_list == [
-        call("import.workpiece", {"path": "one.stl"}),
-        call("import.workpiece", {"path": "two.stl"}),
-    ]
+    controller.import_workpieces.assert_called_once_with(["one.stl", "two.stl"])
 
 
 def test_main_window_dispatches_only_typed_results_and_ignores_unknown_geometry_dict():

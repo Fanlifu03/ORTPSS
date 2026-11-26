@@ -98,6 +98,13 @@ class StlImportModule:
         begin_commit: Callable[[], None] | None = None,
         *,
         check_cancelled: Callable[[], None] | None = None,
+        content_history: Any | None = None,
+        pose_operation_id: str | None = None,
+        allow_loss: bool = False,
+        expected_frame: str | None = None,
+        expected_version: int | None = None,
+        on_pose_commit: Callable[[dict], None] | None = None,
+        expected_source_sha256: str | None = None,
     ) -> Future | None:
         """导入 STL：在一次性计算中异步解析、直写、显示回传。
 
@@ -130,6 +137,13 @@ class StlImportModule:
             block_name,
             begin_commit,
             check_cancelled,
+            content_history,
+            pose_operation_id,
+            allow_loss,
+            expected_frame,
+            expected_version,
+            on_pose_commit,
+            expected_source_sha256,
             on_progress=on_progress,
             on_error=on_error,
             inject_progress=True,
@@ -154,6 +168,13 @@ class StlImportModule:
         self, requester: str, path: str, block_name: str,
         begin_commit: Callable[[], None] | None = None,
         check_cancelled: Callable[[], None] | None = None,
+        content_history: Any | None = None,
+        pose_operation_id: str | None = None,
+        allow_loss: bool = False,
+        expected_frame: str | None = None,
+        expected_version: int | None = None,
+        on_pose_commit: Callable[[dict], None] | None = None,
+        expected_source_sha256: str | None = None,
         *, report_progress: Callable[[float], None] | None = None,
     ) -> Any:
         """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。
@@ -202,10 +223,11 @@ class StlImportModule:
         input_sha256 = None
         chunked_binary = False
         source_path = Path(path)
+        initial_stat = source_path.stat()
         mesh = None
         if source_path.suffix.lower() == ".stl":
             small_stl_limit = 64 * 1024 * 1024
-            if source_path.stat().st_size <= small_stl_limit:
+            if initial_stat.st_size <= small_stl_limit:
                 with source_path.open("rb") as stream:
                     data = stream.read(small_stl_limit + 1)
                 if len(data) <= small_stl_limit:
@@ -250,6 +272,8 @@ class StlImportModule:
                 trimesh.util.concatenate(geoms) if len(geoms) > 1 else geoms[0]
             )
         advance(parse_end, milestone=True)
+        if expected_source_sha256 is not None and expected_source_sha256 != input_sha256:
+            raise ValueError("STL 源文件在确认后已变化，当前模型已保留，请重新选择文件")
         parsed = perf_counter()
         pca = compute_pca(
             mesh,
@@ -273,6 +297,7 @@ class StlImportModule:
         mesh.metadata["source"] = source  # 展示名；身份由 block 提供
         mesh.metadata["block"] = block_name  # 所属块（联动 pca 请求定位）
         mesh.metadata["source_path"] = str(source_path.resolve())
+        mesh.metadata["source_file_stamp"] = (initial_stat.st_size, initial_stat.st_mtime_ns)
         if input_sha256 is not None:
             mesh.metadata["source_sha256"] = input_sha256
         if block is not target:
@@ -280,9 +305,17 @@ class StlImportModule:
         workpiece_frame_id = str(uuid4())
         model_data = {"source": source, "pca": pca, "mesh": mesh,
                       "workpiece_frame_id": workpiece_frame_id}
-        version = block.set_if_version(input_version, model_data)
-        if version is None:
-            raise RuntimeError("导入期间模型版本已变化，请重试")
+        if content_history is not None and pose_operation_id:
+            receipt = content_history.commit_import(
+                pose_operation_id, block, input_version, model_data,
+                allow_loss=allow_loss, expected_frame=expected_frame,
+                expected_version=expected_version, on_commit=on_pose_commit,
+            )
+            version = receipt["version"]
+        else:
+            version = block.set_if_version(input_version, model_data)
+            if version is None:
+                raise RuntimeError("导入期间模型版本已变化，请重试")
         if self._log_service is not None:
             self._log_service({
                 "event": "stl_import_geometry", "block": block_name, "version": version,

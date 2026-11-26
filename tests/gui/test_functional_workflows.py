@@ -2,13 +2,13 @@
 
 from queue import Empty, Queue
 from time import monotonic
-from unittest.mock import Mock, call
+from unittest.mock import Mock
 
 import pytest
 
 
 def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl_paths):
-    """Triggering the actual legacy menu action routes each chosen file to the controller."""
+    """Triggering the menu action forwards all selected files in picker order."""
     from PySide6.QtGui import QAction
     from PySide6.QtWidgets import QApplication
 
@@ -33,7 +33,7 @@ def test_import_menu_action_submits_every_selected_stl(monkeypatch, fixed_id_stl
     app.processEvents()
 
     dialog.get_open_paths.assert_called_once_with(kind="stl", title="导入 STL 模型（可多选）")
-    assert controller.submit.call_args_list == [call("import.workpiece", {"path": path}) for path in paths]
+    controller.import_workpieces.assert_called_once_with(paths)
     task_dock.show.assert_called_once_with()
     task_dock.raise_.assert_called_once_with()
 
@@ -58,7 +58,7 @@ def test_import_menu_action_with_empty_selection_submits_nothing(monkeypatch):
     action.trigger()
     app.processEvents()
 
-    view._controller.submit.assert_not_called()
+    view._controller.import_workpieces.assert_not_called()
 
 
 @pytest.mark.parametrize("model_id", ["ORTPSS-001", "ORTPSS-002"])

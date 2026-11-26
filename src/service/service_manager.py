@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from functools import partial
 from copy import deepcopy
@@ -28,14 +29,19 @@ from collections.abc import Callable
 from concurrent.futures import CancelledError, Future
 from typing import Any
 
-from core.contracts.ui_messages import ResourceSnapshot, TaskEvent
-from core.contracts.model_messages import PcaUpdated, SurfaceProjectionUpdated
+from core.contracts.ui_messages import (
+    POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_SESSION_CLOSE,
+    ResourceSnapshot, TaskEvent,
+)
+from core.contracts.model_messages import ModelUpdated, PcaUpdated, SurfaceProjectionUpdated
 
 from .task_registry import TaskSpec, build_task_specs
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
 from .execution.one_shot_compute.model_transform_module import ModelTransformModule
+from .execution.one_shot_compute.model_content_history import ModelContentHistory, ModelRetentionError
 from .execution.one_shot_compute.stl_import_module import StlImportModule, block_name_for
+from .execution.pose_operation_receipts import PoseOperationReceipts
 from .execution.simulation_step import SimulationStep
 from .execution.thread_processor import ThreadProcessor
 from .memory_access.display_module import DisplayModule
@@ -131,6 +137,10 @@ class ServiceManager:
             computation_module=self._computation,
             log_service=log_service,
         )
+        self._pose_receipts = PoseOperationReceipts()
+        self._model_content = ModelContentHistory(
+            dyn_mgr, self._model_transform._pose_history,
+        ) if dyn_mgr is not None else None
 
         # 任务登记与协作式取消
         self._tasks: dict[str, dict[str, Any]] = {}
@@ -250,6 +260,12 @@ class ServiceManager:
             return False
         handler = spec.handler
         if spec.execution_mode == "long":
+            if "history_session" in params:
+                if not spec.pose_state or spec.block_policy not in {"pose", "stl"}:
+                    return False
+                return self._submit_pose_operation(task_id, kind, handler, params, request_context)
+            if kind == POSE_PLAYBACK_ACTION:
+                return False
             return self._submit_long_task(task_id, kind, handler, params, request_context)
         if spec.execution_mode == "direct":
             try:
@@ -355,6 +371,7 @@ class ServiceManager:
                 "cancellable": task["status"] in {"queued", "running"} and not task.get("committing"),
                 **({"reason_code": task["reason_code"]} if "reason_code" in task else {}),
                 **task.get("pose_history", {}),
+                **({"pose_receipt": task["pose_receipt"]} if "pose_receipt" in task else {}),
             },
         )
 
@@ -367,6 +384,56 @@ class ServiceManager:
             task.get("block_name") == block_name and task["status"] in _ACTIVE
             for task in self._tasks.values()
         )
+
+    def _submit_pose_operation(self, task_id, kind, handler, params, context):
+        session = params.pop("history_session")
+        number = params.pop("operation_number", None)
+        report_status = params.pop("on_pose_status", None)
+        if (not isinstance(session, str) or not session or len(session) > 80
+                or type(number) is not int or number < 1):
+            return False
+        try:
+            fingerprint = json.dumps((kind, params), sort_keys=True, allow_nan=False)
+        except (TypeError, ValueError):
+            return False
+        registration = self._pose_receipts.begin(session, number, fingerprint)
+        if registration.status != "new":
+            if report_status is not None:
+                report_status({"pose_receipt_status": registration.status, "pose_receipt": registration.receipt})
+            return registration.status in {"pending", "duplicate"}
+        operation = (session, number, fingerprint)
+        params["pose_operation"] = operation
+        if self._submit_long_task(task_id, kind, handler, params, context):
+            return True
+        self._finish_pose_operation(operation, {"committed": False, "effect": False, "reason": "工件正忙"})
+        return False
+
+    def _finish_pose_operation(self, operation, receipt):
+        session, number, fingerprint = operation
+        if not self._pose_receipts.finish(session, number, fingerprint, receipt):
+            if self._pose_receipts.query(session, number).status == "closed":
+                self._model_transform.release_history_session(session)
+                if "present" in receipt and self._model_content is not None:
+                    self._model_content.close_session(session)
+
+    def _handle_pose_receipt(self, _task_id, *, action, history_session, on_result, operation_number=None):
+        if not isinstance(history_session, str) or not history_session or len(history_session) > 80:
+            raise ValueError("invalid history session")
+        if action == POSE_SESSION_CLOSE:
+            self._pose_receipts.close_session(history_session)
+            self._model_transform.release_history_session(history_session)
+            if self._model_content is not None:
+                self._model_content.close_session(history_session)
+            on_result({"pose_receipt_status": "closed"})
+            return
+        if type(operation_number) is not int or operation_number < 1:
+            raise ValueError("invalid pose operation number")
+        if action == POSE_RECEIPT_ACK:
+            acknowledged = self._pose_receipts.ack(history_session, operation_number)
+            on_result({"pose_receipt_status": "retired" if acknowledged else "unknown"})
+        elif action == POSE_RECEIPT_QUERY:
+            result = self._pose_receipts.query(history_session, operation_number)
+            on_result({"pose_receipt_status": result.status, "pose_receipt": result.receipt})
 
     def _submit_long_task(self, task_id, kind, handler, params, context=None) -> bool:
         with self._lock:
@@ -452,6 +519,19 @@ class ServiceManager:
             task["status"] = status
             self._resource_revision += 1
             task_spec = self._task_specs().get(task["kind"])
+            operation = task["params"].get("pose_operation")
+            if operation is not None:
+                session, number, _fingerprint = operation
+                if error is not None or cancelled:
+                    receipt = ({"committed": False, "effect": False,
+                                "reason_code": "model_retention_limit", **error.details}
+                               if isinstance(error, ModelRetentionError) else
+                               {"committed": False, "effect": False,
+                                "reason": "任务已取消" if cancelled else str(error)})
+                    self._finish_pose_operation(operation, receipt)
+                receipt = self._pose_receipts.query(session, number).receipt
+                if receipt is not None:
+                    task["pose_receipt"] = receipt
             if task_spec is not None and task_spec.clear_params:
                 task["params"] = {}
             if error is not None and not cancelled:
@@ -502,7 +582,10 @@ class ServiceManager:
         )
 
     def _handle_stl_import(
-        self, task_id: str, path: str, block_name: str | None = None
+        self, task_id: str, path: str, block_name: str | None = None, *,
+        pose_operation: tuple | None = None, allow_loss: bool = False,
+        expected_version: int | None = None, expected_workpiece_frame_id: str | None = None,
+        expected_source_sha256: str | None = None,
     ) -> Future | None:
         """导入 STL：分配（任务化）+ 调度解析作业（执行模块）。
 
@@ -528,6 +611,18 @@ class ServiceManager:
             if self.is_cancelled(task_id):
                 raise CancelledError()
 
+        capture = {}
+        if pose_operation is not None:
+            session, number, _fingerprint = pose_operation
+            capture = {
+                "content_history": self._model_content,
+                "pose_operation_id": f"model:{session}:{number}",
+                "allow_loss": allow_loss is True,
+                "expected_frame": expected_workpiece_frame_id,
+                "expected_version": expected_version,
+                "expected_source_sha256": expected_source_sha256,
+                "on_pose_commit": lambda receipt: self._finish_pose_operation(pose_operation, receipt),
+            }
         return self._stl_import.run(
             self._requester,
             task_id,
@@ -536,6 +631,7 @@ class ServiceManager:
             on_progress=self._report_long_task_progress,
             begin_commit=lambda: self._begin_commit(task_id),
             check_cancelled=check_cancelled,
+            **capture,
         )
 
     def _handle_simulation_start(
@@ -627,41 +723,106 @@ class ServiceManager:
         """Publish a metadata-only diagnostic snapshot through the result pipeline."""
         with self._lock:
             rows = self._resource.diagnostics()
+            retained = self._model_content.retained_info() if self._model_content is not None else {}
+            retained_rows = retained.get("items", [])
             for row in rows:
                 row["busy"] = self._block_busy(row["block"])
                 flags = self._model_transform.history_flags(row["block"])
                 same_version = flags["version"] == row["version"]
                 row["can_undo"] = same_version and flags["can_undo"]
                 row["can_redo"] = same_version and flags["can_redo"]
+                row.update({key: retained.get(key) for key in (
+                    "retained_items", "retained_bytes", "limit_items", "limit_bytes")})
+                row["retained"] = False
+            for retained_row in retained_rows:
+                rows.append({
+                    **retained_row, "busy": self._block_busy(retained_row["block"]),
+                    "can_undo": False, "can_redo": False,
+                    "retained_items": retained.get("retained_items"),
+                    "retained_bytes": retained.get("retained_bytes"),
+                    "limit_items": retained.get("limit_items"),
+                    "limit_bytes": retained.get("limit_bytes"),
+                })
             snapshot = ResourceSnapshot(self._resource_revision, rows)
         self._display.dispatch_result(snapshot)
 
     def _handle_resource_release(
-        self, task_id: str, block_name: str, on_result: Callable[[bool, str, int], None],
+        self, task_id: str, block_name: str, on_result: Callable[..., None], *,
+        history_session: str | None = None, operation_number: int | None = None,
+        expected_version: int | None = None, expected_workpiece_frame_id: str | None = None,
+        on_pose_status: Callable[[dict], None] | None = None, retained: bool = False,
     ) -> None:
         """Reserve the block until the release result has been handed to the caller."""
+        operation = None
+        if history_session is not None:
+            if (not isinstance(history_session, str) or not history_session or len(history_session) > 80
+                    or type(operation_number) is not int or operation_number < 1):
+                raise ValueError("invalid history operation")
+            fingerprint = json.dumps(("resource_release", block_name, expected_version,
+                                      expected_workpiece_frame_id, retained), sort_keys=True)
+            registration = self._pose_receipts.begin(history_session, operation_number, fingerprint)
+            if registration.status != "new":
+                details = {"pose_receipt_status": registration.status,
+                           "pose_receipt": registration.receipt}
+                if on_pose_status is not None:
+                    on_pose_status(details)
+                on_result(False, "资源释放操作已受理或已完成。", self._resource_revision, details)
+                return
+            operation = (history_session, operation_number, fingerprint)
         with self._lock:
             busy = self._block_busy(block_name)
             if not busy:
                 self._releasing.add(block_name)
             revision = self._resource_revision
         if busy:
-            on_result(False, "资源正在使用，请等当前任务结束后重试。", revision)
+            if operation is not None:
+                self._finish_pose_operation(operation, {"committed": False, "effect": False,
+                                                        "reason": "资源正在使用"})
+            details = {"pose_receipt_status": "failed"} if operation else {}
+            if on_pose_status is not None:
+                on_pose_status(details)
+            if operation is not None:
+                on_result(False, "资源正在使用，请等当前任务结束后重试。", revision, details)
+            else:
+                on_result(False, "资源正在使用，请等当前任务结束后重试。", revision)
             return
 
         def release() -> None:
+            receipt = None
             try:
                 with self._lock:
+                    def committed(frame, version, frames):
+                        nonlocal receipt
+                        self._resource_revision += 1
+                        receipt = {"committed": True, "effect": True, "block": block_name,
+                                   "workpiece_frame_id": frame, "version": version, "retained_release": retained,
+                                   "resource_revision": self._resource_revision, "removed_frames": frames}
+                        if operation is not None:
+                            self._finish_pose_operation(operation, receipt)
+
                     try:
-                        dyn = self._memory_manager.dynamic_memory if self._memory_manager else None
-                        released = dyn is not None and dyn.deallocate(block_name)
-                        if released:
-                            self._resource_revision += 1
-                        message = "已释放所选资源。" if released else "所选资源已不存在。"
+                        released = self._model_content is not None and self._model_content.release(
+                            block_name, retained=retained, expected_version=expected_version,
+                            frame_id=expected_workpiece_frame_id, on_commit=committed,
+                        ) is not None
+                        message = "已释放所选资源。" if released else "所选资源身份或版本已变化。"
                     except Exception as exc:
                         released, message = False, f"资源释放失败：{exc}"
                     revision = self._resource_revision
-                on_result(released, message, revision)
+                receipt_details = {}
+                if operation is not None:
+                    if receipt is None:
+                        receipt = {"committed": False, "effect": False, "block": block_name, "reason": message}
+                        self._finish_pose_operation(operation, receipt)
+                    receipt_details = {"pose_receipt_status": "completed", "pose_receipt": receipt,
+                                       "resource_revision": revision,
+                                       "removed_frames": receipt.get("removed_frames", [])}
+                if on_pose_status is not None:
+                    on_pose_status(receipt_details)
+                if operation is not None:
+                    on_result(released, message, revision, receipt_details)
+                else:
+                    on_result(released, message, revision)
             finally:
                 with self._lock:
                     self._releasing.discard(block_name)
@@ -679,10 +840,69 @@ class ServiceManager:
         block_name: str = "stl_models",
         matrix: list[float] | None = None,
         history_action: str | None = None,
+        *,
+        pose_operation: tuple | None = None,
+        history_playback: dict | None = None,
+        expected_version: int | None = None,
+        expected_workpiece_frame_id: str | None = None,
     ) -> Future | None:
         """模型位姿变换（执行模块 / 模型位姿模块）：单任务读-变-写 + 重算 PCA + 重渲染。"""
-        if history_action is None and (matrix is None or len(matrix) != 16):
+        if history_playback is None and history_action is None and (matrix is None or len(matrix) != 16):
             raise ValueError("model_transform requires a 16-element matrix")
+        capture = {}
+        if pose_operation is not None:
+            session, number, _fingerprint = pose_operation
+            capture = dict(
+                pose_operation_id=f"{session}:{number}", history_playback=history_playback,
+                expected_version=expected_version,
+                expected_workpiece_frame_id=expected_workpiece_frame_id,
+                on_pose_commit=lambda receipt: self._finish_pose_operation(pose_operation, receipt),
+            )
+        if history_playback is not None and pose_operation is not None:
+            handle = history_playback.get("pose_operation_id")
+            direction = history_playback.get("direction")
+            if isinstance(handle, str) and handle.startswith("model:") and self._model_content is not None:
+                if handle != "model:remove" and handle.rpartition(":")[0] != f"model:{pose_operation[0]}":
+                    raise ValueError("模型恢复句柄属于其他会话")
+                block = self._memory_manager.dynamic_memory.get_block(block_name) if self._memory_manager else None
+                current_version = block.version if block is not None else expected_version
+                current_frame = block.get("workpiece_frame_id") if block is not None else expected_workpiece_frame_id
+                if expected_version is not None and current_version != expected_version:
+                    raise ValueError("模型发布版本已变化")
+                if expected_workpiece_frame_id is not None and current_frame != expected_workpiece_frame_id:
+                    raise ValueError("工件坐标系已变化")
+                def apply_content_playback():
+                    source_status = self._model_content.replay_source_status(handle, direction)
+                    self._begin_commit(task_id)
+
+                    def on_commit(receipt):
+                        if source_status:
+                            receipt["source_state"] = source_status
+                        self._finish_pose_operation(pose_operation, receipt)
+
+                    if handle == "model:remove" and direction == "redo":
+                        receipt = self._model_content.remove(
+                            f"model:{pose_operation[0]}:{pose_operation[1]}", block_name,
+                            current_version, current_frame, on_commit=on_commit,
+                        )
+                    else:
+                        receipt = self._model_content.play(
+                            handle, direction, block_name, current_version, current_frame,
+                            on_commit=on_commit,
+                        )
+                    if receipt["present"]:
+                        restored = self._memory_manager.dynamic_memory.get_block(block_name)
+                        data = restored.snapshot(("mesh", "source", "workpiece_frame_id"))[1] if restored else {}
+                        message = ModelUpdated(
+                            block_name, data.get("source", block_name), receipt["version"], data.get("mesh"),
+                            restoring_pose=True, workpiece_frame_id=receipt.get("workpiece_frame_id"),
+                            source_path=(data.get("mesh").metadata.get("source_path") if data.get("mesh") is not None else None),
+                        )
+                        self._display.dispatch_result(message)
+                    return receipt
+                return self._computation.run_oneshot(
+                    self._requester, task_id, apply_content_playback,
+                )
         return self._model_transform.run(
             self._requester,
             task_id,
@@ -691,6 +911,7 @@ class ServiceManager:
             on_progress=self._report_long_task_progress,
             begin_commit=lambda: self._begin_commit(task_id),
             history_action=history_action,
+            **capture,
         )
 
     def _handle_surface_projection(

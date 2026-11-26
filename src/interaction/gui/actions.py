@@ -24,6 +24,8 @@ _ROWS = [
     ("工程", "project.save_as", "项目另存为…", "business"),
     ("工程", "project.close", "关闭项目", "local"),
     ("工程", "app.exit", "退出", "local"),
+    ("编辑", "history.undo", "撤销", "local"),
+    ("编辑", "history.redo", "重做", "local"),
     ("编辑", POSE_UNDO_ACTION, "撤销选中模型位姿", "business"),
     ("编辑", POSE_REDO_ACTION, "重做选中模型位姿", "business"),
     ("导入", "import.workpiece", "导入 STL…", "business"),
@@ -65,6 +67,7 @@ _ROWS = [
     ("视图", "view.logs", "日志", "local"),
     ("视图", "view.reset_layout", "恢复默认布局", "local"),
     ("视图", "view.resource_monitor", "资源监控", "local"),
+    ("视图", "resource.remove", "移除模型（可撤销）", "local"),
     ("视图", "resource.release", "删除模型 / 释放资源…", "business"),
     ("三维球", "view.pca_ball", "显示三维球", "local"),
     ("三维球", "view.edit_pca", "编辑 PCA", "local"),
@@ -75,6 +78,7 @@ _ROWS = [
     ("导出", "export.execute", "执行导出", "business"),
     ("任务", "task.details", "任务详情…", "local"),
     ("任务", "task.cancel", "取消任务", "business"),
+    ("任务", "task.rerun", "重跑已取消的贴面任务", "local"),
     ("帮助", "help.about", "关于 ORTPSS", "local"),
     ("帮助", "help.workflow", "工作流程说明", "local"),
     ("帮助", "settings.preferences", "显示偏好…", "local"),
@@ -106,7 +110,6 @@ _SHORTCUTS = {
     "app.exit": "Ctrl+Q",
     "view.fit": "Ctrl+0",
     "view.reset_camera": "Ctrl+Shift+0",
-    POSE_UNDO_ACTION: "Ctrl+Z",
 }
 
 
@@ -126,8 +129,6 @@ class ActionRegistry:
             action.setData(spec.action_id)
             if shortcut := _SHORTCUTS.get(spec.action_id):
                 action.setShortcut(QKeySequence(shortcut))
-            if spec.action_id == POSE_REDO_ACTION:
-                action.setShortcuts([QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")])
             action.setStatusTip("打开对应界面；业务执行能力尚未接入" if spec.route == "business" else spec.text)
             if spec.action_id in POSE_HISTORY_ACTIONS:
                 action.setStatusTip(f"{spec.text}（本次会话，每个模型最多 32 步）")

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from copy import deepcopy
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import QPointF, Qt, Signal, QSignalBlocker
+from PySide6.QtCore import QEvent, QPointF, QSignalBlocker, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QComboBox, QDialog, QFileDialog, QFormLayout, QHBoxLayout, QLabel, QLineEdit, QPushButton,
@@ -19,23 +21,54 @@ from core.contracts.surface_projection import scene_distortion_coefficients, sce
 SAMPLE_SCENE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "surface_projection" / "scene.json"
 
 
+def scene_signature(scene):
+    """Return a stable signature for a validated projection input scene."""
+    encoded = json.dumps(scene, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+@dataclass(frozen=True)
+class ProjectionDraft:
+    scene: dict
+    frame_id: str
+    source_path: str
+    mesh_path: str
+    image: QPixmap = field(compare=False)
+    image_key: int
+    rows: tuple[tuple[str, ...], ...]
+    intrinsics: str
+    extrinsics: str
+    distortion_model: str
+    distortion_coefficients: str
+    input_signature: str | None
+
+
 class DefectProjectionDialog(QDialog):
     scene_loaded = Signal(dict)
     inputs_changed = Signal()
     projection_requested = Signal(dict)
+    input_edit_started = Signal()
+    input_edit_finished = Signal()
+    history_requested = Signal(str)
+    apply_previous_draft_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle("缺陷点与轮廓线贴面")
         self.resize(1250, 700)
         self._scene = None
-        self._bound_target = None
         self._target = None
         self._active = True
         self._image = QPixmap()
         self._editing = False
         self._busy = False
         self._sample_start = None
+        self._source_path = None
+        self._mesh_path = None
+        self._draft_frame_id = None
+        self._previous_draft_available = False
+        self._edit_control = None
+        self._edit_original = ""
 
         layout = QVBoxLayout(self)
         load = QPushButton("选择场景 JSON…")
@@ -52,17 +85,21 @@ class DefectProjectionDialog(QDialog):
         layout.addLayout(actions)
 
         self.workpiece = QLabel()
+        self.scene_source = QLabel()
+        self.scene_source.setTextFormat(Qt.TextFormat.PlainText)
+        self.scene_source.hide()
         self.image = QLabel("载入场景后显示原图")
         self.image.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image.setMinimumSize(380, 250)
         layout.addWidget(self.workpiece)
+        layout.addWidget(self.scene_source)
 
         self.table = QTableWidget(0, 10)
         self.table.setHorizontalHeaderLabels(("标注 ID", "类型", "环 ID", "角色", "闭合", "u", "v", "X（mm）", "Y（mm）", "Z（mm）"))
         for column, width in enumerate((78, 95, 70, 52, 48, 62, 62, 82, 82, 82)):
             self.table.setColumnWidth(column, width)
         self.table.setAlternatingRowColors(True)
-        self.table.cellChanged.connect(self._changed)
+        self.table.cellChanged.connect(lambda *_: self._changed())
         self.table.currentCellChanged.connect(lambda *_: self._redraw())
         body = QHBoxLayout()
         body.addWidget(self.image, 1)
@@ -73,10 +110,14 @@ class DefectProjectionDialog(QDialog):
         point = QPushButton("添加点")
         vertex = QPushButton("添加轮廓顶点")
         delete = QPushButton("移除选中行")
+        apply_previous = QPushButton("应用上次草稿编辑")
+        apply_previous.setEnabled(False)
+        apply_previous.clicked.connect(self.apply_previous_draft_requested.emit)
+        self._apply_previous_button = apply_previous
         point.clicked.connect(lambda: self._add_row("point"))
         vertex.clicked.connect(lambda: self._add_row("contour"))
         delete.clicked.connect(self._delete_row)
-        for button in (point, vertex, delete):
+        for button in (point, vertex, delete, apply_previous):
             rows.addWidget(button)
         rows.addStretch()
         layout.addLayout(rows)
@@ -89,11 +130,14 @@ class DefectProjectionDialog(QDialog):
         self.distortion_coefficients = QLineEdit()
         self.distortion_coefficients.setPlaceholderText("[k1, k2, p1, p2, k3]")
         self.distortion_coefficients.setToolTip("可选 OpenCV 系数，顺序为 k1, k2, p1, p2[, k3[, k4, k5, k6]]；支持 4、5 或 8 个数值。")
-        self.intrinsics.textChanged.connect(self._changed)
-        self.extrinsics.textChanged.connect(self._changed)
         self.distortion_model.currentIndexChanged.connect(self._distortion_model_changed)
-        self.distortion_coefficients.textChanged.connect(self._changed)
         self.distortion_coefficients.setEnabled(False)
+        self._field_text = {}
+        for widget in (self.intrinsics, self.extrinsics, self.distortion_coefficients):
+            self._field_text[widget] = widget.text()
+            widget.textChanged.connect(lambda _text, control=widget: self._changed(control))
+            widget.editingFinished.connect(self.finish_input_edit)
+            widget.installEventFilter(self)
         form = QFormLayout()
         form.addRow("相机内参 · K", self.intrinsics)
         form.addRow("畸变模型", self.distortion_model)
@@ -125,7 +169,8 @@ class DefectProjectionDialog(QDialog):
         self._editing = True
         self._clear_projection_rows()
         self._scene = None
-        self._bound_target = None
+        self._source_path = self._mesh_path = None
+        self._draft_frame_id = None
         self._image = QPixmap()
         self.table.setRowCount(0)
         self.intrinsics.clear()
@@ -136,11 +181,13 @@ class DefectProjectionDialog(QDialog):
         self.image.setPixmap(QPixmap())
         self.image.setText('载入场景后显示原图')
         self._editing = False
+        self._show_scene_source()
         self.set_status("请导入配套 STL，并载入与当前网格版本匹配的场景。")
         self._sync_button()
 
     def set_active(self, active: bool):
         self._active = bool(active)
+        self._sync_button()
 
     def set_target(self, target):
         """Target is (block, source, revision, frame_id, source_path)."""
@@ -148,8 +195,7 @@ class DefectProjectionDialog(QDialog):
             return
         self._target = target
         self.workpiece.setText(f"工件 {target[1]} · 版本 {target[2]} · workpiece / mm" if target else "未选择工件")
-        if self._bound_target is not None and self._bound_target != target:
-            self._bound_target = None
+        if self.has_scene and not self.binding_valid:
             self.set_status("结果已失效。请为当前工件版本重新载入匹配场景。")
         self._sync_button()
 
@@ -158,7 +204,99 @@ class DefectProjectionDialog(QDialog):
         self._sync_button()
 
     def _sync_button(self):
-        self.project.setEnabled(self._bound_target is not None and self._bound_target == self._target and not self._busy)
+        self.project.setEnabled(self._active and self.binding_valid and not self._busy)
+
+    @property
+    def binding_valid(self):
+        target = self._target
+        return bool(self._scene and target and target[4] and target[3] == self._draft_frame_id
+                    and target[2] == scene_mesh_revision(self._scene) and Path(target[4]).resolve() == self._mesh_path)
+
+    def _show_scene_source(self):
+        path = self._source_path
+        self.scene_source.setVisible(path is not None)
+        self.scene_source.setToolTip(str(path) if path else "")
+        if path is not None:
+            revision = scene_mesh_revision(self._scene)
+            self.scene_source.setText(f"场景 {path.name} · 网格版本 {revision}")
+
+    def capture_draft(self):
+        if self._scene is None or self._source_path is None:
+            return None
+        rows = self._input_rows()
+        try:
+            signature = scene_signature(self.scene_for_projection())
+        except (TypeError, ValueError):
+            signature = None
+        return ProjectionDraft(deepcopy(self._scene), self._draft_frame_id,
+                               str(self._source_path), str(self._mesh_path), QPixmap(self._image),
+                               self._image.cacheKey(), rows,
+                               self.intrinsics.text(), self.extrinsics.text(), str(self.distortion_model.currentData()),
+                               self.distortion_coefficients.text(), signature)
+
+    def restore_draft(self, draft):
+        self._editing = True
+        try:
+            if draft is None:
+                self.clear_scene()
+                return
+            self._scene = deepcopy(draft.scene)
+            self._source_path, self._mesh_path = Path(draft.source_path), Path(draft.mesh_path) if draft.mesh_path else None
+            self._image = QPixmap(draft.image)
+            self._clear_projection_rows()
+            self.table.setRowCount(0)
+            for row in draft.rows:
+                self._append(row)
+            self.intrinsics.setText(draft.intrinsics)
+            self.extrinsics.setText(draft.extrinsics)
+            self.distortion_model.setCurrentIndex(self.distortion_model.findData(draft.distortion_model))
+            self.distortion_coefficients.setText(draft.distortion_coefficients)
+            self.distortion_coefficients.setEnabled(draft.distortion_model == "brown_conrady")
+            self.image.setPixmap(self._image)
+            self.image.setText("")
+            self._draft_frame_id = draft.frame_id
+            self._show_scene_source()
+        finally:
+            self._editing = False
+        self._sync_button()
+        self._redraw()
+
+    def set_previous_draft_available(self, available):
+        self._previous_draft_available = bool(available)
+        self._apply_previous_button.setEnabled(self._previous_draft_available)
+
+    def apply_draft_edits(self, draft):
+        if not draft or self._scene is None or not self.binding_valid:
+            return False
+        candidate = deepcopy(self._scene)
+        try:
+            candidate["annotations"] = self._annotations_from_rows(draft.rows, self._image.width(), self._image.height())
+            candidate["camera"]["K"] = json.loads(draft.intrinsics)
+            candidate["camera"]["T_camera_from_workpiece"] = json.loads(draft.extrinsics)
+            candidate["camera"]["distortion_model"] = draft.distortion_model
+            candidate["camera"].pop("distortion", None)
+            candidate["camera"]["distortion_coefficients"] = [] if draft.distortion_model == "none" else json.loads(draft.distortion_coefficients)
+            validate_scene(candidate)
+        except (TypeError, ValueError) as error:
+            self.set_status(f"旧草稿应用失败 · {error}")
+            return False
+        self.finish_input_edit()
+        self._editing = True
+        try:
+            self._clear_projection_rows()
+            self.table.setRowCount(0)
+            for row in draft.rows:
+                self._append(row)
+            self.intrinsics.setText(draft.intrinsics)
+            self.extrinsics.setText(draft.extrinsics)
+            self.distortion_model.setCurrentIndex(self.distortion_model.findData(draft.distortion_model))
+            self.distortion_coefficients.setText(draft.distortion_coefficients)
+            self.distortion_coefficients.setEnabled(draft.distortion_model == "brown_conrady")
+        finally:
+            self._editing = False
+        self.inputs_changed.emit()
+        self._redraw()
+        return True
 
     def choose_scene(self):
         target = self._target
@@ -201,8 +339,11 @@ class DefectProjectionDialog(QDialog):
             self.set_status(f"场景网格版本与当前工件不匹配（场景 {revision}，当前 {target[2]}），请载入当前版本场景。")
             return False
 
+        self.finish_input_edit()
         self._scene, self._image = scene, pixmap
-        self._bound_target = target
+        self._source_path, self._mesh_path = path.resolve(), mesh_path
+        self._draft_frame_id = target[3]
+        self._show_scene_source()
         self._editing = True
         self._clear_projection_rows()
         self.table.setRowCount(0)
@@ -224,7 +365,6 @@ class DefectProjectionDialog(QDialog):
         self.distortion_coefficients.setEnabled(self.distortion_model.currentData() == "brown_conrady")
         self._editing = False
         self._sync_button()
-        self.inputs_changed.emit()
         self.scene_loaded.emit(scene)
         self.set_status("已载入照片与标注。")
         self._redraw()
@@ -377,13 +517,13 @@ class DefectProjectionDialog(QDialog):
             self.table.removeRow(row)
             self._changed()
 
-    def _annotations(self):
+    def _annotations_from_rows(self, rows, width, height):
         annotations, rings = {}, {}
-        for row in range(self._input_row_count()):
-            aid, kind, ring_id, role, closed, u, v = (self._text(row, k) for k in range(7))
+        for row, values in enumerate(rows):
+            aid, kind, ring_id, role, closed, u, v = (str(value).strip() for value in values[:7])
             try:
                 pixel = [float(u), float(v)]
-                if not (0 <= pixel[0] < self._image.width() and 0 <= pixel[1] < self._image.height()):
+                if not (0 <= pixel[0] < width and 0 <= pixel[1] < height):
                     raise ValueError
             except ValueError:
                 raise ValueError(f"第 {row + 1} 行像素超出原图或无效。") from None
@@ -405,30 +545,81 @@ class DefectProjectionDialog(QDialog):
             ring["pixels"].append(pixel)
         return list(annotations.values())
 
+    def _annotations(self):
+        return self._annotations_from_rows(self._input_rows(), self._image.width(), self._image.height())
+
+    def _input_rows(self):
+        return tuple(tuple(item.text() if (item := self.table.item(row, col)) is not None else ""
+                           for col in range(7)) for row in range(self._input_row_count()))
+
+    def scene_for_projection(self):
+        if self._scene is None:
+            raise ValueError("尚未载入缺陷场景。")
+        scene = deepcopy(self._scene)
+        scene["annotations"] = self._annotations()
+        scene["camera"]["K"] = json.loads(self.intrinsics.text())
+        scene["camera"]["T_camera_from_workpiece"] = json.loads(self.extrinsics.text())
+        scene["camera"]["distortion_model"] = self.distortion_model.currentData()
+        scene["camera"].pop("distortion", None)
+        scene["camera"]["distortion_coefficients"] = [] if self.distortion_model.currentData() == "none" else json.loads(self.distortion_coefficients.text())
+        validate_scene(scene)
+        return scene
+
     def request_projection(self):
-        if not self.project.isEnabled():
+        if not self._active or not self.binding_valid or self._busy:
             return
+        self.finish_input_edit()
         try:
-            scene = deepcopy(self._scene)
-            scene["annotations"] = self._annotations()
-            scene["camera"]["K"] = json.loads(self.intrinsics.text())
-            scene["camera"]["T_camera_from_workpiece"] = json.loads(self.extrinsics.text())
-            scene["camera"]["distortion_model"] = self.distortion_model.currentData()
-            scene["camera"].pop("distortion", None)
-            if self.distortion_model.currentData() == "none":
-                scene["camera"]["distortion_coefficients"] = []
-            else:
-                scene["camera"]["distortion_coefficients"] = json.loads(self.distortion_coefficients.text())
-            validate_scene(scene)
+            scene = self.scene_for_projection()
         except (TypeError, ValueError) as error:
             self.set_status(f"输入无效 · {error}")
             return
         self.projection_requested.emit(scene)
 
-    def _changed(self, *_):
+    def _changed(self, control=None):
+        if control is not None:
+            before = self._field_text[control]
+            self._field_text[control] = control.text()
         if not self._editing:
+            if control is not None and control.hasFocus() and self._edit_control is None:
+                self._edit_control, self._edit_original = control, before
+                self.input_edit_started.emit()
             self.inputs_changed.emit()
             self._redraw()
+
+    def finish_input_edit(self):
+        if self._edit_control is not None:
+            self._edit_control = None
+            self.input_edit_finished.emit()
+
+    def cancel_input_edit(self):
+        control = self._edit_control
+        if control is None:
+            return False
+        control.setText(self._edit_original)
+        self.finish_input_edit()
+        return True
+
+    def keyPressEvent(self, event):
+        key = event.key()
+        if key in (Qt.Key.Key_Z, Qt.Key.Key_Y) and event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            focus = self.focusWidget()
+            if not (isinstance(focus, (QLineEdit, QPlainTextEdit)) and not focus.isReadOnly()):
+                self.finish_input_edit()
+                self.history_requested.emit("undo" if key == Qt.Key.Key_Z and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier else "redo")
+                event.accept()
+                return
+        if key == Qt.Key.Key_Escape:
+            self.finish_input_edit()
+        super().keyPressEvent(event)
+
+    def eventFilter(self, watched, event):
+        if watched is self._edit_control:
+            if event.type() == QEvent.Type.FocusOut:
+                self.finish_input_edit()
+            elif event.type() == QEvent.Type.KeyPress and event.key() == Qt.Key.Key_Escape:
+                return self.cancel_input_edit()
+        return super().eventFilter(watched, event)
 
     def _distortion_model_changed(self, *_):
         self.distortion_coefficients.setEnabled(self.distortion_model.currentData() == "brown_conrady")

@@ -175,9 +175,12 @@ def build_app_context(
 
 def _register_workbench_handlers(biz: BusinessScheduler, mode: str) -> None:
     from business.modules.ui_operations import workbench_operations
+    from core.contracts.ui_messages import POSE_WORKBENCH_ACTIONS
     from interaction.gui.actions import ACTION_SPECS
 
-    unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"] + ["model.transform"]
+    unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"]
+    unsupported.extend(POSE_WORKBENCH_ACTIONS)
+    unsupported.append("model.transform")
     legacy = [spec.action_id for spec in ACTION_SPECS if spec.route == "legacy"]
     register_ui_handlers(
         biz, unsupported, legacy, mode=mode,

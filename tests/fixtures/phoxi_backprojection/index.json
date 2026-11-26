@@ -274,5 +274,132 @@
     }
   ],
   "pixel_domain": "Native distorted capture; zero-based (column,row). RGB16 PNG overlays preserve original gray16 values outside the annotations.",
-  "primary_scenes": "scan_scene and field_scene use measured surfaces and held-out organized-cloud XYZ; rim_scene uses a fitted reference plane."
+  "primary_scenes": "For comparison with captured XYZ, use scan_camera_scene.json or field_camera_scene.json with the matching *_camera.stl.",
+  "camera_frame_cases": [
+    {
+      "frame": "bule0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0/scan_camera_scene.json",
+      "scan_truth": "bule0/scan_camera_truth.json",
+      "field_scene": "bule0/field_camera_scene.json",
+      "field_truth": "bule0/field_camera_truth.json",
+      "rim_scene": "bule0/rim_camera_scene.json",
+      "rim_truth": "bule0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t/scan_camera_scene.json",
+      "scan_truth": "bule0_t/scan_camera_truth.json",
+      "rim_scene": "bule0_t/rim_camera_scene.json",
+      "rim_truth": "bule0_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t0/scan_camera_scene.json",
+      "scan_truth": "bule0_t0/scan_camera_truth.json",
+      "rim_scene": "bule0_t0/rim_camera_scene.json",
+      "rim_truth": "bule0_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t1/scan_camera_scene.json",
+      "scan_truth": "bule0_t1/scan_camera_truth.json",
+      "rim_scene": "bule0_t1/rim_camera_scene.json",
+      "rim_truth": "bule0_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t2/scan_camera_scene.json",
+      "scan_truth": "bule0_t2/scan_camera_truth.json",
+      "rim_scene": "bule0_t2/rim_camera_scene.json",
+      "rim_truth": "bule0_t2/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_tt",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_tt/scan_camera_scene.json",
+      "scan_truth": "bule0_tt/scan_camera_truth.json",
+      "rim_scene": "bule0_tt/rim_camera_scene.json",
+      "rim_truth": "bule0_tt/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1/scan_camera_scene.json",
+      "scan_truth": "bule1/scan_camera_truth.json",
+      "rim_scene": "bule1/rim_camera_scene.json",
+      "rim_truth": "bule1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t/scan_camera_scene.json",
+      "scan_truth": "bule1_t/scan_camera_truth.json",
+      "rim_scene": "bule1_t/rim_camera_scene.json",
+      "rim_truth": "bule1_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t0/scan_camera_scene.json",
+      "scan_truth": "bule1_t0/scan_camera_truth.json",
+      "rim_scene": "bule1_t0/rim_camera_scene.json",
+      "rim_truth": "bule1_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t1/scan_camera_scene.json",
+      "scan_truth": "bule1_t1/scan_camera_truth.json",
+      "rim_scene": "bule1_t1/rim_camera_scene.json",
+      "rim_truth": "bule1_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2/scan_camera_scene.json",
+      "scan_truth": "bule2/scan_camera_truth.json",
+      "rim_scene": "bule2/rim_camera_scene.json",
+      "rim_truth": "bule2/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t/scan_camera_scene.json",
+      "scan_truth": "bule2_t/scan_camera_truth.json",
+      "rim_scene": "bule2_t/rim_camera_scene.json",
+      "rim_truth": "bule2_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t0/scan_camera_scene.json",
+      "scan_truth": "bule2_t0/scan_camera_truth.json",
+      "rim_scene": "bule2_t0/rim_camera_scene.json",
+      "rim_truth": "bule2_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t1/scan_camera_scene.json",
+      "scan_truth": "bule2_t1/scan_camera_truth.json",
+      "rim_scene": "bule2_t1/rim_camera_scene.json",
+      "rim_truth": "bule2_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t2/scan_camera_scene.json",
+      "scan_truth": "bule2_t2/scan_camera_truth.json",
+      "rim_scene": "bule2_t2/rim_camera_scene.json",
+      "rim_truth": "bule2_t2/rim_camera_truth.json"
+    }
+  ],
+  "recommended_coordinate_frame": "camera",
+  "camera_frame_definition": "Camera-coordinate scenes store the STL and reference XYZ in the acquisition camera frame. Their workpiece-to-camera transform is identity. Original table-coordinate scenes use raw_camera.T_camera_from_workpiece.",
+  "workpiece_frame_for_camera_cases": "native acquisition camera"
 }

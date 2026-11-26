@@ -29,6 +29,10 @@ class ViewportAdapter:
     def actor_ids(self) -> tuple[str, ...]:
         return tuple(self._actors)
 
+    def set_model_visible(self, block: str, visible: bool) -> None:
+        """Forward live model visibility changes to the native viewport."""
+        self.viewport.set_model_visible(block, visible)
+
     def _picked(self, entity_id: str, _block: str | None = None) -> None:
         if entity_id in self._rows and self.on_pick:
             self.on_pick(entity_id)
@@ -174,6 +178,9 @@ class ViewportAdapter:
 
     def projection_annotation(self, actor_name: str) -> str | None:
         return self._projection_actors.get(actor_name)
+
+    def projection_opacity(self, kind: str) -> float | None:
+        return self._projection_opacity.get(kind)
 
     def set_projection_opacity(self, kind: str, opacity: float) -> None:
         opacity = max(0.0, min(1.0, float(opacity)))

@@ -1,6 +1,7 @@
 """Workbench panels that render plain records and emit user intents."""
 
-from PySide6.QtCore import QSignalBlocker, Qt, Signal
+from PySide6.QtCore import QEvent, QSignalBlocker, Qt, Signal
+from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QScrollArea,
     QSlider,
     QTableWidget,
@@ -22,27 +24,69 @@ from PySide6.QtWidgets import (
 )
 
 
+class _ProjectResourceTree(QTreeWidget):
+    handling_input = False
+
+    def viewportEvent(self, event):
+        kind = event.type()
+        if kind == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.RightButton:
+            event.accept()
+            return True
+        if kind not in (QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease, QEvent.Type.MouseButtonDblClick):
+            return super().viewportEvent(event)
+        self.handling_input = True
+        try:
+            return super().viewportEvent(event)
+        finally:
+            self.handling_input = False
+
+    def keyPressEvent(self, event):
+        self.handling_input = True
+        try:
+            super().keyPressEvent(event)
+        finally:
+            self.handling_input = False
+
+
 class ProjectTreePanel(QWidget):
     entity_selected = Signal(object)
+    model_visibility_changed = Signal(str, bool)
+    expansion_changed = Signal(str, bool)
+    entity_clicked = Signal(str)
+    filter_started = Signal()
+    filter_committed = Signal(str, str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._entities = {}
         self._items = {}
+        self._selected_id = None
+        self._filter_text = ""
+        self._editing_filter = False
         layout = QVBoxLayout(self)
         self.search = QLineEdit()
         self.search.setPlaceholderText("搜索工程资源")
-        self.tree = QTreeWidget()
+        self.tree = _ProjectResourceTree()
         self.tree.setHeaderHidden(True)
+        self.tree.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self._empty = QLabel("当前无工程资源")
         layout.addWidget(self.search)
         layout.addWidget(self._empty)
         layout.addWidget(self.tree)
         self.search.textChanged.connect(self._filter)
+        self.search.textEdited.connect(self._begin_filter)
+        self.search.editingFinished.connect(self._commit_filter)
         self.tree.currentItemChanged.connect(self._on_selection_changed)
+        self.tree.itemClicked.connect(lambda item, _column: self.entity_clicked.emit(
+            item.data(0, Qt.ItemDataRole.UserRole),
+        ))
+        self.tree.customContextMenuRequested.connect(self._show_model_context_menu)
+        self.tree.itemExpanded.connect(lambda item: self._expansion_changed(item, True))
+        self.tree.itemCollapsed.connect(lambda item: self._expansion_changed(item, False))
         self.set_entities([])
 
     def set_entities(self, entities):
+        expanded = {entity_id: item.isExpanded() for entity_id, item in self._items.items() if item.childCount()}
         self._entities = {entity["entity_id"]: entity for entity in entities}
         self._items = {
             entity_id: QTreeWidgetItem([entity["name"]])
@@ -54,24 +98,102 @@ class ProjectTreePanel(QWidget):
                 entity = self._entities[entity_id]
                 item.setData(0, Qt.ItemDataRole.UserRole, entity_id)
                 item.setToolTip(0, entity["name"])
+                self.set_model_visible(entity_id, entity.get("visible", True))
                 parent = self._items.get(entity.get("parent_id"))
                 if parent is None:
                     self.tree.addTopLevelItem(item)
                 else:
                     parent.addChild(item)
             self.tree.expandAll()
+            for entity_id, is_expanded in expanded.items():
+                if item := self._items.get(entity_id):
+                    item.setExpanded(is_expanded)
         self._empty.setVisible(not entities)
         self.tree.setVisible(bool(entities))
         self._filter(self.search.text())
 
     def set_selected(self, entity_id):
+        self._selected_id = entity_id
         with QSignalBlocker(self.tree):
             item = self._items.get(entity_id)
             self.tree.setCurrentItem(item if item and not item.isHidden() else None)
 
+    def set_model_visible(self, entity_id, visible):
+        entity = self._entities.get(entity_id)
+        item = self._items.get(entity_id)
+        if entity is None or item is None or entity.get("kind") != "mesh" or entity.get("source") != "live":
+            return
+        name = entity["name"]
+        item.setText(0, name if visible else f"{name}（已隐藏）")
+        palette = self.tree.palette()
+        brush = (palette.brush(QPalette.ColorRole.Text) if visible else
+                 palette.brush(QPalette.ColorGroup.Disabled, QPalette.ColorRole.Text))
+        item.setForeground(0, brush)
+        target = entity.get("projection_target")
+        tooltip = name if visible else f"{name}（已隐藏）"
+        if target and target[4]:
+            tooltip += f"\n{target[4]}"
+        item.setToolTip(0, tooltip)
+
+    def _show_model_context_menu(self, position):
+        item = self.tree.itemAt(position)
+        if item is None:
+            return
+        entity_id = item.data(0, Qt.ItemDataRole.UserRole)
+        entity = self._entities.get(entity_id)
+        if (not entity or entity.get("kind") != "mesh" or entity.get("source") != "live"
+                or not entity.get("block")):
+            return
+        visible = entity.get("visible", True)
+        menu = QMenu(self.tree)
+        action = menu.addAction("隐藏" if visible else "显示")
+        selected = menu.exec(self.tree.viewport().mapToGlobal(position))
+        if selected is action:
+            self.model_visibility_changed.emit(entity["block"], not visible)
+        menu.deleteLater()
+
     def _on_selection_changed(self, item, _previous):
         entity_id = item.data(0, Qt.ItemDataRole.UserRole) if item is not None else None
+        self._selected_id = entity_id
         self.entity_selected.emit(self._entities.get(entity_id))
+
+    def _expansion_changed(self, item, expanded):
+        if self.tree.handling_input:
+            self.expansion_changed.emit(item.data(0, Qt.ItemDataRole.UserRole), expanded)
+
+    def set_entity_expanded(self, entity_id, expanded):
+        item = self._items.get(entity_id)
+        if item is None:
+            return False
+        with QSignalBlocker(self.tree):
+            item.setExpanded(expanded)
+        return True
+
+    def _begin_filter(self, _text):
+        if not self._editing_filter:
+            self._editing_filter = True
+            self.filter_started.emit()
+
+    def _commit_filter(self):
+        if self._editing_filter:
+            before, after = self._filter_text, self.search.text()
+            self._filter_text = after
+            self._editing_filter = False
+            self.filter_committed.emit(before, after)
+
+    def set_filter_text(self, text):
+        self._filter_text = text
+        self._editing_filter = False
+        self.search.setText(text)
+        return True
+
+    def cancel_filter(self):
+        if not self._editing_filter or not self.search.hasFocus():
+            return False
+        text = self._filter_text
+        self.set_filter_text(text)
+        self.filter_committed.emit(text, text)
+        return True
 
     def _filter(self, text):
         needle = text.strip().casefold()
@@ -85,6 +207,7 @@ class ProjectTreePanel(QWidget):
         with QSignalBlocker(self.tree):
             for index in range(self.tree.topLevelItemCount()):
                 visit(self.tree.topLevelItem(index))
+        self.set_selected(self._selected_id)
 
 
 class PropertiesPanel(QWidget):
@@ -127,11 +250,46 @@ class PropertiesPanel(QWidget):
             self.form.addRow(name, label)
 
 
+class _OpacitySlider(QSlider):
+    gesture_started = Signal()
+    gesture_finished = Signal()
+    gesture_cancelled = Signal()
+
+    def __init__(self):
+        super().__init__(Qt.Orientation.Horizontal)
+        self._before = None
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton and self._before is None:
+            self._before = self.value()
+            self.gesture_started.emit()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton and self._before is not None:
+            self._before = None
+            self.gesture_finished.emit()
+
+    def cancel_gesture(self):
+        if self._before is None:
+            return False
+        before, self._before = self._before, None
+        if self.isSliderDown():
+            self.setSliderDown(False)
+        self.setRepeatAction(QSlider.SliderAction.SliderNoAction)
+        self.setValue(before)
+        self.gesture_cancelled.emit()
+        return True
+
+
 class LayerPanel(QWidget):
     layer_visibility_changed = Signal(str, bool)
     layer_opacity_changed = Signal(str, float)
     defect_opacity_changed = Signal(str, float)
     defect_annotation_activated = Signal(str)
+    opacity_started = Signal(str, str)
+    opacity_finished = Signal(str, str, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -154,9 +312,13 @@ class LayerPanel(QWidget):
         self.rows = {}
         self._defect_opacity = {"point": 1.0, "contour": 1.0}
         self._defect_sliders = {}
+        self._defect_values = {}
 
     def set_defect_annotations(self, point_summary="", contour_summary="", entries=()):
         """Render current projection results as two selectable, grouped annotation layers."""
+        self._cancel_opacity(self._defect_sliders.values())
+        self._defect_sliders.clear()
+        self._defect_values.clear()
         self.defects.clear()
         if not point_summary and not contour_summary:
             self.defects.hide()
@@ -173,7 +335,7 @@ class LayerPanel(QWidget):
             control_layout.setContentsMargins(4, 0, 4, 0)
             heading = QLabel(f"{title}  {summary}".strip())
             control_layout.addWidget(heading)
-            slider = QSlider(Qt.Orientation.Horizontal)
+            slider = self._opacity_slider("defect", kind)
             slider.setObjectName(f"{kind}DefectOpacity")
             slider.setAccessibleName(f"{title}不透明度")
             slider.setToolTip("不透明度")
@@ -187,6 +349,7 @@ class LayerPanel(QWidget):
             control_layout.addWidget(value)
             self.defects.setItemWidget(group, 0, controls)
             self._defect_sliders[kind] = slider
+            self._defect_values[kind] = value
             for entry in entries:
                 if entry.get("kind") not in kinds:
                     continue
@@ -219,6 +382,7 @@ class LayerPanel(QWidget):
             self.defect_annotation_activated.emit(annotation_id)
 
     def set_layers(self, layers):
+        self._cancel_opacity(slider for _checkbox, slider in self.rows.values())
         while self._rows_layout.count() > 2:
             self._rows_layout.takeAt(1).widget().deleteLater()
         self.rows.clear()
@@ -230,7 +394,7 @@ class LayerPanel(QWidget):
             layout.setContentsMargins(0, 0, 0, 0)
             checkbox = QCheckBox(layer["name"])
             checkbox.setChecked(layer["visible"])
-            opacity = QSlider(Qt.Orientation.Horizontal)
+            opacity = self._opacity_slider("layer", layer_id)
             opacity.setAccessibleName(f"{layer['name']}不透明度")
             opacity.setToolTip("不透明度")
             opacity.setRange(0, 100)
@@ -245,6 +409,38 @@ class LayerPanel(QWidget):
             opacity.valueChanged.connect(
                 lambda value, key=layer_id: self.layer_opacity_changed.emit(key, value / 100)
             )
+
+    def _opacity_slider(self, section, key):
+        slider = _OpacitySlider()
+        slider.gesture_started.connect(lambda: self.opacity_started.emit(section, key))
+        slider.gesture_finished.connect(lambda: self.opacity_finished.emit(section, key, False))
+        slider.gesture_cancelled.connect(lambda: self.opacity_finished.emit(section, key, True))
+        return slider
+
+    @staticmethod
+    def _cancel_opacity(sliders):
+        return any(slider.cancel_gesture() for slider in sliders)
+
+    def cancel_opacity_gesture(self):
+        return (self._cancel_opacity(self._defect_sliders.values())
+                or self._cancel_opacity(slider for _checkbox, slider in self.rows.values()))
+
+    def sync_opacity(self, section, key, opacity):
+        if section == "defect":
+            self._defect_opacity[key] = opacity
+            slider = self._defect_sliders.get(key)
+            if label := self._defect_values.get(key):
+                label.setText(f"{round(opacity * 100)}%")
+        else:
+            slider = self.rows.get(key, (None, None))[1]
+        if slider is not None:
+            with QSignalBlocker(slider):
+                slider.setValue(round(opacity * 100))
+
+    def sync_layer_visibility(self, layer_id, visible):
+        if row := self.rows.get(layer_id):
+            with QSignalBlocker(row[0]):
+                row[0].setChecked(visible)
 
     def set_empty_message(self, message):
         """Describe the current no-layer state without changing layer controls."""
@@ -296,15 +492,23 @@ class TaskPanel(QWidget):
         self.table = _readonly_table(["任务 ID", "动作", "状态", "进度", "来源", "说明"])
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._cancel = QToolButton()
+        self._rerun = QToolButton()
+        controls = QHBoxLayout()
+        controls.addStretch()
+        controls.addWidget(self._cancel)
+        controls.addWidget(self._rerun)
         layout.addWidget(self._empty)
         layout.addWidget(self.table)
-        layout.addWidget(self._cancel, alignment=Qt.AlignmentFlag.AlignRight)
+        layout.addLayout(controls)
         self.table.itemSelectionChanged.connect(self.selection_changed)
         self._tasks = []
         self.set_tasks([])
 
     def set_cancel_action(self, action):
         self._cancel.setDefaultAction(action)
+
+    def set_rerun_action(self, action):
+        self._rerun.setDefaultAction(action)
 
     def set_tasks(self, tasks):
         selected = self.selected_task()

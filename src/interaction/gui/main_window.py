@@ -241,9 +241,23 @@ class MainWindow(QMainWindow):
         )
         self._action_registry = build_action_registry(self, include_preview=self._mode == "preview")
         self._connect_workbench_actions()
+        self._history_shortcuts = []
+        if self._mode == "normal":
+            for key, direction in (("Ctrl+Z", "undo"), ("Ctrl+Y", "redo"), ("Ctrl+Shift+Z", "redo")):
+                shortcut = QShortcut(QKeySequence(key), self)
+                shortcut.setAutoRepeat(False)
+                shortcut.activated.connect(lambda direction=direction: self._move_workbench_history(direction))
+                self._history_shortcuts.append(shortcut)
+            undo_session = self._controller._undo_session
+            self._viewport.camera_interaction_started.connect(lambda label: undo_session.begin_camera(label, self._viewport))
+            self._viewport.camera_interaction_finished.connect(lambda: undo_session.end_camera(self._viewport))
+            self._viewport.camera_interaction_cancelled.connect(
+                lambda: undo_session.end_camera(self._viewport, cancelled=True),
+            )
         actions = self._action_registry.actions
         self._resource_panel.set_release_action(actions["resource.release"])
         panels.tasks.set_cancel_action(actions["task.cancel"])
+        panels.tasks.set_rerun_action(actions["task.rerun"])
         self._controller.availability_changed.connect(self._sync_operation_actions)
         QApplication.instance().focusChanged.connect(self._on_shortcut_focus_changed)
         self._resource_dock.visibilityChanged.connect(self._sync_operation_actions)
@@ -316,6 +330,10 @@ class MainWindow(QMainWindow):
                 self._display_signal.emit(content)
 
     def closeEvent(self, event: Any) -> None:
+        if not self._closing and self.isVisible() and not self._controller.confirm_model_history_close():
+            event.ignore()
+            return
+        self._controller._undo_session.close()
         with self._display_lock:
             self._closing = True
         if self._display is not None:
@@ -352,7 +370,9 @@ class MainWindow(QMainWindow):
     def _sync_operation_actions(self, _visible=None) -> None:
         actions = self._action_registry.actions
         actions["task.cancel"].setEnabled(self._controller.can_cancel_task())
+        actions["task.rerun"].setEnabled(self._controller.can_rerun_task())
         actions["resource.release"].setEnabled(self._controller.can_release_resource())
+        actions["resource.remove"].setEnabled(self._controller.can_remove_model())
         for action in (DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION):
             actions[action].setEnabled(self._controller.projection_available(action))
         self._sync_pose_actions()
@@ -360,6 +380,22 @@ class MainWindow(QMainWindow):
     def _sync_pose_actions(self) -> None:
         for action_id in POSE_HISTORY_ACTIONS:
             self._action_registry.actions[action_id].setEnabled(self._controller.can_change_pose(action_id))
+        history = self._controller._undo_session.history
+        available = self._mode == "normal" and self._pose_context_available()
+        for direction, verb, key in (("undo", "撤销", "Ctrl+Z"), ("redo", "重做", "Ctrl+Y")):
+            action = self._action_registry.actions[f"history.{direction}"]
+            record = history.next_record(direction)
+            reason = history.reason(direction)
+            action.setText(f"{verb} {record.label}\t{key}" if record else f"{verb}\t{key}")
+            action.setEnabled(available and reason is None)
+            action.setStatusTip(reason or f"{verb}工作台操作")
+        for shortcut in self._history_shortcuts:
+            shortcut.setEnabled(available)
+
+    def _move_workbench_history(self, direction: str) -> None:
+        if self._pose_context_available() and QApplication.activeModalWidget() is None:
+            self._viewport.finish_camera_wheel()
+            self._controller._undo_session.move(direction)
 
     def _on_shortcut_focus_changed(self, _previous, _current) -> None:
         if not self._closing:
@@ -370,10 +406,15 @@ class MainWindow(QMainWindow):
         editing_text = isinstance(focus, (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit))
         if editing_text and not focus.isReadOnly():
             return False
-        return self._pose_dialog is None and not self._viewport.is_dragging()
+        return (self._pose_dialog is None and not self._viewport.is_dragging()
+                and not self._viewport.camera_drag_active()
+                and self._controller._opacity_gesture is None)
 
-    def _remove_released_model(self, block: str) -> None:
-        self._model_versions.pop(block, None)
+    def _remove_released_model(self, block: str, *, retained_version=None) -> None:
+        if retained_version is None:
+            self._model_versions.pop(block, None)
+        else:
+            self._model_versions[block] = retained_version
         self._pending_model_draws.pop(block, None)
         self._model_draw_retries.pop(block, None)
         if self._current_block == block:
@@ -401,14 +442,17 @@ class MainWindow(QMainWindow):
         """3D 视口拾取模型：统一选中入口（面板行同步 + 包围盒 + 三维球跟随）。"""
         if block is None and self._controller.select_projection_annotation(source):
             return
-        self._set_selection(source, block)
+        self._controller.select_user_model(source, block)
         self.statusBar().showMessage(f"已选中模型: {source}", 2000)
 
     def _on_panel_model_selected(
         self, filename: str | None, block_name: str | None = None
     ) -> None:
         """面板选中行变化：统一选中入口（视口包围盒 + 当前块 + 三维球跟随）。"""
-        self._set_selection(filename, block_name)
+        selected = self._resource_panel.selected_resource()
+        if selected and selected.get("retained"):
+            return
+        self._controller.select_user_model(filename, block_name)
 
     def _set_selection(self, source: str | None, block: str | None = None) -> None:
         """统一选中入口：视口包围盒高亮 + 面板行同步 + 当前块跟踪 + 三维球跟随。
@@ -520,6 +564,13 @@ class MainWindow(QMainWindow):
         self._viewport.cancel_click_selection()
         if self._viewport.cancel_drag():
             return
+        if self._viewport.cancel_camera_interaction():
+            return
+        if self._controller._layers.cancel_opacity_gesture() or self._controller._tree.cancel_filter():
+            return
+        projection = self._controller._projection_dialog
+        if projection is not None and projection.isActiveWindow() and projection.cancel_input_edit():
+            return
         if self._pose_dialog is not None:
             self._pose_dialog.close()
 
@@ -594,8 +645,7 @@ class MainWindow(QMainWindow):
         if task_dock is not None:
             task_dock.show()
             task_dock.raise_()
-        for path in paths:
-            self._controller.submit("import.workpiece", {"path": path})
+        self._controller.import_workpieces(paths)
 
     # ------------------------------------------------------------------
     # 成果显示（跨线程 -> GUI 线程）
@@ -641,7 +691,24 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"成果: {content}", 3000)
 
     def _display_model(self, result: ModelUpdated) -> None:
-        if result.version < self._model_versions.get(result.block, -1):
+        identity = result.block, result.workpiece_frame_id
+        if identity in self._controller._discarded_frames:
+            return
+        minimum = self._model_versions.get(result.block, -1)
+        models = self._controller._undo_session.models
+        retained = models.retained.get(identity)
+        confirmed = models.presentations.get(identity) == result.version
+        in_flight = models.preserves_frame(result.block)
+        entity = self._controller.state.entities.get(f"live:{result.block}", {})
+        if (identity in self._controller._saved_visibility and entity.get("workpiece_frame_id") != identity[1]
+                and not in_flight and not confirmed):
+            return
+        if result.version < minimum:
+            fresh_import = (models.has_retained(result.block) and retained is None
+                            and result.block in self._controller._undo_session._imports_by_block)
+            if not (fresh_import or confirmed or (retained and in_flight and result.version > retained[2])):
+                return
+        if retained and result.version <= retained[2]:
             return
         previous = self._pending_model_draws.get(result.block)
         if previous is None or result.version > previous.version:
@@ -653,10 +720,16 @@ class MainWindow(QMainWindow):
             self._controller.record_projection_target(
                 result.block, result.source, result.version, result.workpiece_frame_id, result.source_path,
             )
-        select = not result.restoring_pose or self._controller.state.selected_id == f"live:{result.block}"
-        self._render_committed_model(result, select=select)
+        if result.restoring_pose:
+            select = self._controller.state.selected_id == f"live:{result.block}"
+            fit = False
+        else:
+            select, fit = self._controller._undo_session.import_presentation(result.block)
+        self._render_committed_model(result, select=select, fit=fit)
+        models.presentations.pop(identity, None)
+        models.model_presented((f"live:{result.block}", result.workpiece_frame_id))
 
-    def _render_committed_model(self, result: ModelUpdated, *, select: bool) -> None:
+    def _render_committed_model(self, result: ModelUpdated, *, select: bool, fit: bool = False) -> None:
         """Draw the full mesh for a registered model revision."""
         try:
             import pyvista as pv
@@ -670,10 +743,13 @@ class MainWindow(QMainWindow):
 
             actor = self._viewport.add_mesh(
                 mesh, source=result.source, block=result.block,
-                name=f"model_{result.block}", reset_camera=not self._viewport.has_model(result.block),
+                name=f"model_{result.block}", reset_camera=fit and not self._viewport.has_model(result.block),
             )
             if actor is None:
                 raise RuntimeError("视口尚未就绪")
+            entity = self._controller.state.entities.get(f"live:{result.block}")
+            visible = entity.get("visible", True) if entity else True
+            self._viewport.set_model_visible(result.block, visible)
         except Exception as exc:
             self._viewport.remove_model_block(result.block)
             if select:

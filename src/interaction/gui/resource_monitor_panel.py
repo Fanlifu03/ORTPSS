@@ -100,15 +100,27 @@ class ResourceMonitorPanel(QWidget):
         super().hideEvent(event)
 
     def update_snapshot(self, rows: list[dict]) -> None:
-        self._rows = {row["block"]: row for row in rows}
+        self._rows = {self._row_id(row): row for row in rows}
         if self._selected_id not in self._rows:
             self._selected_id = None
         self._render()
         suffix = f" · {time.strftime('%H:%M:%S')}" if rows else ""
-        self._status.setText(f"内存块 {len(rows)}{suffix}" if rows else "无动态内存资源")
+        retained = sum(bool(row.get("retained")) for row in rows)
+        budget = next((row for row in rows if row.get("limit_bytes") is not None), None)
+        usage = ""
+        if budget:
+            usage = f" · 保留 {budget['retained_bytes']:,}/{budget['limit_bytes']:,} 字节"
+        self._status.setText(f"活动 {len(rows) - retained} · 保留 {retained}{usage}{suffix}"
+                             if rows else "无动态内存资源")
 
-    def remove_block(self, block: str) -> None:
-        self.update_snapshot([row for name, row in self._rows.items() if name != block])
+    @staticmethod
+    def _row_id(row):
+        return (f"retained:{row['block']}:{row.get('workpiece_frame_id')}"
+                if row.get("retained") else row["block"])
+
+    def remove_block(self, block: str, *, retained_frame=None) -> None:
+        row_id = block if retained_frame is None else f"retained:{block}:{retained_frame}"
+        self.update_snapshot([row for key, row in self._rows.items() if key != row_id])
 
     def _render(self) -> None:
         needle = self._filter.text().strip().casefold()
@@ -116,19 +128,22 @@ class ResourceMonitorPanel(QWidget):
         scroll_value = scroll.value()
         with QSignalBlocker(self._table):
             self._table.setRowCount(0)
-            for block, row in self._rows.items():
+            for row_id, row in self._rows.items():
+                block = row["block"]
                 source = str(row.get("source", block))
                 if needle not in source.casefold() and needle not in block.casefold():
                     continue
                 index = self._table.rowCount()
                 self._table.insertRow(index)
-                state = "使用中" if row.get("busy") else "已关闭" if row.get("closed") else "活动"
+                state = "使用中" if row.get("busy") else (
+                    "保留" if row.get("retained") else "已关闭" if row.get("closed") else "活动"
+                )
                 for column, value in enumerate((source, block, state, row["version"])):
                     item = QTableWidgetItem(str(value))
                     item.setToolTip(str(value))
-                    item.setData(Qt.ItemDataRole.UserRole, block)
+                    item.setData(Qt.ItemDataRole.UserRole, row_id)
                     self._table.setItem(index, column, item)
-                if block == self._selected_id:
+                if row_id == self._selected_id:
                     self._table.selectRow(index)
             scroll.setValue(scroll_value)
         self._render_details()
@@ -147,7 +162,7 @@ class ResourceMonitorPanel(QWidget):
 
     def _on_selection_changed(self) -> None:
         row = self.selected_resource()
-        self._selected_id = row["block"] if row else None
+        self._selected_id = self._row_id(row) if row else None
         self._render_details()
         self.selection_changed.emit()
         if self._select_callback is not None:
@@ -174,6 +189,8 @@ class ResourceMonitorPanel(QWidget):
             return
         tags = "、".join(row.get("tags", ())) or "无"
         lines = [f"标签：{tags}", "PCA"]
+        if row.get("retained"):
+            lines.insert(0, "恢复历史保留的模型。立即释放会同时销毁相关历史。")
         pca = row.get("pca")
         if isinstance(pca, dict):
             for index, (axis, variance) in enumerate(zip(pca.get("axes", ()), pca.get("values", ())), 1):
