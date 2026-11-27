@@ -3,6 +3,7 @@
 from functools import partial
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Literal
+from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
 from core.contracts.ui_messages import (
     POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_REDO_ACTION,
     POSE_SESSION_CLOSE, POSE_UNDO_ACTION,
@@ -63,6 +64,7 @@ def build_task_specs(manager: Any, overrides: dict[str, Callable[..., Any]] | No
         POSE_RECEIPT_QUERY: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_RECEIPT_QUERY), "direct"),
         POSE_RECEIPT_ACK: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_RECEIPT_ACK), "direct"),
         POSE_SESSION_CLOSE: TaskSpec(partial(manager._handle_pose_receipt, action=POSE_SESSION_CLOSE), "direct"),
+        MODEL_DISPLAY_CONTROL: TaskSpec(manager._handle_model_display, "direct"),
         "config_apply": TaskSpec(manager._handle_config_apply),
     }
     for kind, handler in (overrides or {}).items():

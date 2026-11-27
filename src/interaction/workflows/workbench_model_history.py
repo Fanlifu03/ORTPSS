@@ -1,5 +1,6 @@
 """Restore workbench model content through the versioned history service."""
 from dataclasses import dataclass, field
+from core.contracts.model_messages import ModelDisplayNotice
 from pathlib import Path
 
 from PySide6.QtWidgets import QMessageBox
@@ -319,6 +320,8 @@ class WorkbenchModelHistory:
                 live = self.capture(block)
                 if live is None or (live[2], live[3]) != (receipt["version"], receipt["workpiece_frame_id"]):
                     self.presentations[(block, receipt["workpiece_frame_id"])] = receipt["version"]
+                if "display" in receipt:
+                    self.controller._window._model_display.accept(ModelDisplayNotice.from_data(receipt["display"]))
 
     def _freeze_replay(self, replay):
         for change in (*replay.remaining, *replay.applied):

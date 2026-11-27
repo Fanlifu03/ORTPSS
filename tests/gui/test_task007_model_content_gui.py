@@ -17,6 +17,7 @@ from core.contracts.ui_messages import DEFECT_PROJECT_ACTION, RESOURCE_RELEASE_A
 from interaction.gui import main_window
 from interaction.gui.defect_projection_dialog import SAMPLE_SCENE
 from interaction.gui.preview_window_session import create_workbench_window
+from interaction.gui.workbench_model_display import WorkbenchModelDisplay
 from main import build_app_context
 
 
@@ -34,6 +35,8 @@ def _window(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     monkeypatch.setattr(main_window, "QSettings", lambda *_: QSettings(
         str(tmp_path / "task007-settings.ini"), QSettings.Format.IniFormat))
+    # These history tests also cover the legacy display protocol on an unshown window.
+    monkeypatch.setattr(WorkbenchModelDisplay, "start", lambda _display: None)
     context = build_app_context(max_workers=2)
     window = create_workbench_window(context, mode="normal")
     return app, context, window, window._controller
@@ -85,13 +88,13 @@ def test_redo_import_while_hiding_unrelated_model_reconciles_both_outcomes(monke
         entered, release = Event(), Event()
         play = context.svc._model_content.play
 
-        def delayed(handle, direction, block_name, expected_version, frame_id, *, on_commit=None):
+        def delayed(handle, direction, block_name, expected_version, frame_id, **kwargs):
             if handle.startswith("model:") and direction == "redo" and block_name == a["block"]:
                 entered.set()
                 assert release.wait(10)
                 if not succeeds:
                     raise RuntimeError("injected import replay failure")
-            return play(handle, direction, block_name, expected_version, frame_id, on_commit=on_commit)
+            return play(handle, direction, block_name, expected_version, frame_id, **kwargs)
 
         context.svc._model_content.play = delayed
         controller._undo_session.move("redo")
@@ -145,13 +148,13 @@ def test_undo_import_selection_rebases_to_c_or_a_when_b_is_clicked(monkeypatch, 
         entered, release = Event(), Event()
         remove = context.svc._model_content.play
 
-        def delayed(handle, direction, block_name, expected_version, frame_id, *, on_commit=None):
+        def delayed(handle, direction, block_name, expected_version, frame_id, **kwargs):
             if handle.startswith("model:") and direction == "undo" and block_name == a["block"]:
                 entered.set()
                 assert release.wait(10)
                 if not succeeds:
                     raise RuntimeError("injected import undo failure")
-            return remove(handle, direction, block_name, expected_version, frame_id, on_commit=on_commit)
+            return remove(handle, direction, block_name, expected_version, frame_id, **kwargs)
 
         context.svc._model_content.play = delayed
         controller._undo_session.move("undo")
@@ -296,11 +299,11 @@ def test_batch_compensates_only_confirmed_children_after_partial_failure(monkeyp
         model_history = context.svc._model_content
         play = model_history.play
 
-        def fail_second(handle, direction, block_name, expected_version, frame_id, *, on_commit):
+        def fail_second(handle, direction, block_name, expected_version, frame_id, **kwargs):
             calls.append((block_name, direction))
             if len(calls) == 2:
                 raise RuntimeError("injected second child failure")
-            return play(handle, direction, block_name, expected_version, frame_id, on_commit=on_commit)
+            return play(handle, direction, block_name, expected_version, frame_id, **kwargs)
 
         monkeypatch.setattr(model_history, "play", fail_second)
         controller._undo_session.move("undo")

@@ -6,6 +6,37 @@ from dataclasses import dataclass
 from typing import Any
 
 
+MODEL_DISPLAY_CONTROL = "model.display.control"
+MODEL_DISPLAY_PROTOCOL = 1
+
+
+@dataclass(frozen=True)
+class ModelDisplayIdentity:
+    session: str
+    generation: int
+    block: str
+    frame: str
+    version: int
+
+
+@dataclass(frozen=True)
+class ModelDisplayNotice:
+    """A committed model description without a mesh reference."""
+
+    identity: ModelDisplayIdentity
+    operation: str
+    source: str
+    source_path: str | None
+    restoring_pose: bool
+    reservation_id: str | None
+    state: str
+    reason: str | None = None
+
+    @classmethod
+    def from_data(cls, data: dict) -> ModelDisplayNotice:
+        return cls(**{**data, "identity": ModelDisplayIdentity(**data["identity"])})
+
+
 @dataclass(frozen=True)
 class ModelUpdated:
     block: str
@@ -15,6 +46,8 @@ class ModelUpdated:
     restoring_pose: bool = False
     workpiece_frame_id: str | None = None
     source_path: str | None = None
+    display_identity: ModelDisplayIdentity | None = None
+    reservation_id: str | None = None
 
 
 @dataclass(frozen=True)

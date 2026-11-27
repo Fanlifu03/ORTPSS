@@ -51,6 +51,7 @@ class ResourceMonitorPanel(QWidget):
         self._request: Callable[[], bool] | None = None
         self._select_callback = None
         self._rows: dict[str, dict] = {}
+        self._history_budget: dict | None = None
         self._selected_id: str | None = None
         self._timer = QTimer(self)
         self._timer.setTimerType(Qt.TimerType.CoarseTimer)
@@ -99,8 +100,9 @@ class ResourceMonitorPanel(QWidget):
         self.stop()
         super().hideEvent(event)
 
-    def update_snapshot(self, rows: list[dict]) -> None:
+    def update_snapshot(self, rows: list[dict], history_budget: dict | None = None) -> None:
         self._rows = {self._row_id(row): row for row in rows}
+        self._history_budget = history_budget
         if self._selected_id not in self._rows:
             self._selected_id = None
         self._render()
@@ -110,8 +112,16 @@ class ResourceMonitorPanel(QWidget):
         usage = ""
         if budget:
             usage = f" · 保留 {budget['retained_bytes']:,}/{budget['limit_bytes']:,} 字节"
-        self._status.setText(f"活动 {len(rows) - retained} · 保留 {retained}{usage}{suffix}"
-                             if rows else "无动态内存资源")
+        summary = f"活动 {len(rows) - retained} · 保留 {retained}{usage}{suffix}" if rows else "无动态内存资源"
+        evaluation = history_budget or {}
+        limit, at = evaluation.get("L"), evaluation.get("time")
+        if history_budget is None:
+            summary += " · 自动预算尚未评估"
+        elif limit is not None and at:
+            summary += f" · 最近历史额度 {limit:,} 字节（{at}）"
+        elif evaluation.get("mode") == "invalid":
+            summary += " · 最近内存采样异常"
+        self._status.setText(summary)
 
     @staticmethod
     def _row_id(row):
@@ -120,7 +130,7 @@ class ResourceMonitorPanel(QWidget):
 
     def remove_block(self, block: str, *, retained_frame=None) -> None:
         row_id = block if retained_frame is None else f"retained:{block}:{retained_frame}"
-        self.update_snapshot([row for key, row in self._rows.items() if key != row_id])
+        self.update_snapshot([row for key, row in self._rows.items() if key != row_id], self._history_budget)
 
     def _render(self) -> None:
         needle = self._filter.text().strip().casefold()

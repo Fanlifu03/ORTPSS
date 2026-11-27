@@ -214,6 +214,7 @@ def test_default_task_registry_has_all_current_kinds():
         "resource_release", "model_transform", "surface_projection", "model.pose.undo",
         "model.pose.redo", "config_apply", "model.pose.history.apply",
         "model.pose.history.query", "model.pose.history.ack", "model.pose.history.close",
+        "model.display.control",
     }
     assert set(service._task_specs()) == expected
 

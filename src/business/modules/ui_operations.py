@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 
+from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
 from core.contracts.ui_messages import (
     DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS,
     POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_SESSION_CLOSE,
@@ -164,6 +165,20 @@ def workbench_operations(biz):
             publish(reply, "rejected", "历史回执服务不可用。")
         return bool(accepted)
 
+    def model_display(signal):
+        reply = _reply_envelope(signal)
+        if reply is None:
+            return False
+        payload = _payload(signal)
+        echo = {name: payload[name] for name in ("identity", "reservation_id") if name in payload}
+        accepted = biz.service_scheduler.send_signal(
+            reply.request_id, MODEL_DISPLAY_CONTROL, payload=payload,
+            on_result=lambda details: publish(reply, "succeeded", "", **echo, **details),
+        )
+        if not accepted:
+            publish(reply, "rejected", "", operation=payload.get("operation"), **echo)
+        return bool(accepted)
+
     def defect_action(signal):
         reply = _reply_envelope(signal)
         if reply is None:
@@ -205,6 +220,7 @@ def workbench_operations(biz):
         **dict.fromkeys(POSE_HISTORY_ACTIONS, pose_history),
         POSE_PLAYBACK_ACTION: play_pose,
         **dict.fromkeys((POSE_RECEIPT_QUERY, POSE_RECEIPT_ACK, POSE_SESSION_CLOSE), pose_receipt),
+        MODEL_DISPLAY_CONTROL: model_display,
         "import.workpiece": model_action,
         "model.transform": model_action,
         DEFECT_IMPORT_ACTION: defect_action,

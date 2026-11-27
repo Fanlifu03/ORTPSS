@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
+
 from dataclasses import replace
 from os import environ
 from typing import Any
@@ -36,6 +38,9 @@ from .viewport_adapter import ViewportAdapter
 from ..workflows.workbench_undo_session import WorkbenchUndoSession
 
 
+_TERMINAL_TASK_STATUSES = {"succeeded", "failed", "cancelled"}
+
+
 class WorkbenchController(QObject):
     availability_changed = Signal()
 
@@ -62,6 +67,7 @@ class WorkbenchController(QObject):
         self._pose_history: dict[str, tuple[int, bool, bool]] = {}
         self._resource_revision = 0
         self._live_tasks: dict[str, TaskEvent] = {}
+        self._cleared_task_ids: set[str] = set()
         self._active_block_tasks: dict[str, set[str]] = {}
         self._resource_busy: dict[str, bool] = {}
         self._capabilities: dict[str, Capability] = {}
@@ -101,6 +107,8 @@ class WorkbenchController(QObject):
         layers.opacity_finished.connect(self._end_opacity)
         layers.defect_annotation_activated.connect(self._edit_projection_annotation)
         tasks.selection_changed.connect(self.availability_changed)
+        tasks.clear_finished_requested.connect(self._clear_finished_tasks)
+        tasks.set_clear_finished_visible(mode == "normal")
         if resources is not None:
             resources.selection_changed.connect(self.availability_changed)
 
@@ -125,6 +133,15 @@ class WorkbenchController(QObject):
         self.submit(CAPABILITIES_ACTION)
         if self.state.mode == "preview":
             self.load_preview("sample")
+
+    def send_model_display(self, payload: dict) -> bool:
+        if self._gateway is None or self.state.mode != "normal":
+            return False
+        command = self._gateway.create(
+            MODEL_DISPLAY_CONTROL, project_id=self.state.project_id,
+            ui_generation=self.state.generation, payload=payload, mode=self.state.mode,
+        )
+        return self._gateway.send(command)
 
     def load_preview(self, scene_id: str) -> None:
         if self.state.mode != "preview":
@@ -228,7 +245,7 @@ class WorkbenchController(QObject):
                 next_blocks = {row["block"] for row in result.rows if not row.get("retained")}
                 self._resource_revision = result.revision
                 self._resource_busy = {row["block"]: bool(row.get("busy")) for row in result.rows}
-                self._resources.update_snapshot(result.rows)
+                self._resources.update_snapshot(result.rows, result.history_budget)
                 missing = {block for block in previous_blocks - next_blocks
                            if not self._undo_session.models.preserves_frame(block)
                            and not self._undo_session.models.has_retained(block)}
@@ -284,6 +301,9 @@ class WorkbenchController(QObject):
                 entry["action_id"]: Capability(**entry)
                 for entry in result.payload["capabilities"]
             }
+            display = self._capabilities.get(MODEL_DISPLAY_CONTROL)
+            if display is not None and display.available:
+                self._window._model_display.start()
         elif result.action_id == PREVIEW_SCENE_ACTION:
             if result.status == "succeeded":
                 self._show_scene(result.payload)
@@ -317,7 +337,7 @@ class WorkbenchController(QObject):
         previous = self._live_tasks.get(event.task_id)
         if previous and (
             event.sequence <= previous.sequence
-            or previous.status in {"succeeded", "failed", "cancelled"}
+            or previous.status in _TERMINAL_TASK_STATUSES
         ):
             return
         self._live_tasks[event.task_id] = event
@@ -353,22 +373,37 @@ class WorkbenchController(QObject):
             elif event.status == "cancelled":
                 self._status("位姿历史操作已取消")
         self._undo_session.handle_task(event)
-        terminal = [key for key, item in self._live_tasks.items() if item.status in {"succeeded", "failed", "cancelled"}]
+        terminal = [key for key, item in self._live_tasks.items() if item.status in _TERMINAL_TASK_STATUSES]
         for key in terminal[:-256]:
             self._live_tasks.pop(key, None)
+            self._cleared_task_ids.discard(key)
             self._projection_session.forget_task(key)
         self.availability_changed.emit()
-        self._tasks.set_tasks([
-            {**item.diagnostics, "task_id": item.task_id, "status": item.status,
-             "progress": item.progress, "source": "live"}
-            for item in self._live_tasks.values()
-        ])
+        self._refresh_live_task_panel()
         if (
             self._resources is not None and self._resources.isVisible()
             and event.diagnostics.get("block")
-            and event.status in {"succeeded", "failed", "cancelled"}
+            and event.status in _TERMINAL_TASK_STATUSES
         ):
             self._resources.request_snapshot()
+
+    def _clear_finished_tasks(self) -> None:
+        if self.state.mode != "normal":
+            return
+        # Keep the bounded event cache for reconciliation and late-event rejection.
+        self._cleared_task_ids.update(
+            item.task_id for item in self._live_tasks.values() if item.status in _TERMINAL_TASK_STATUSES
+        )
+        self._refresh_live_task_panel()
+
+    def _refresh_live_task_panel(self) -> None:
+        visible = [item for item in self._live_tasks.values() if item.task_id not in self._cleared_task_ids]
+        self._tasks.set_clear_finished_enabled(any(item.status in _TERMINAL_TASK_STATUSES for item in visible))
+        self._tasks.set_tasks([
+            {**item.diagnostics, "task_id": item.task_id, "status": item.status,
+             "progress": item.progress, "source": "live"}
+            for item in visible
+        ])
 
     def _show_scene(self, scene: dict) -> None:
         self.state.project_id = scene["project_id"]
@@ -435,6 +470,7 @@ class WorkbenchController(QObject):
         entity["visible"] = visible
         self._tree.set_model_visible(entity["entity_id"], entity["visible"])
         self._viewport.set_model_visible(block, entity["visible"])
+        self._window._model_display.visibility_changed(block, entity["visible"])
         return True
 
     def record_projection_target(self, block, source, revision, frame_id, source_path) -> None:
@@ -553,7 +589,7 @@ class WorkbenchController(QObject):
 
     def _reconcile_pose_task(self, request_id: str, block: str, receipt: dict) -> None:
         event = self._live_tasks.get(request_id)
-        if event is None or event.status in {"succeeded", "failed", "cancelled"}:
+        if event is None or event.status in _TERMINAL_TASK_STATUSES:
             return
         diagnostics = {**event.diagnostics, "block": block, "cancellable": False}
         menu = receipt.get("menu_snapshot")

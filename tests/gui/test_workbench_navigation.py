@@ -99,7 +99,8 @@ def test_native_drag_and_wheel_are_one_step_and_preserve_input_order(workbench, 
     app, _, window = workbench
     controller = window._controller
     _import(window, tmp_path / "A.stl", 0)
-    _wait(app, lambda: controller.state.selected_id and not _history(window).pending)
+    _wait(app, lambda: controller.state.selected_id and not _history(window).pending
+          and any(model.notice.state == "displayed" for model in window._model_display._models.values()))
     entity = controller.state.entities[controller.state.selected_id]
     viewport = window._viewport
     history = _history(window)

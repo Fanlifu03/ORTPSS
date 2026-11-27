@@ -243,6 +243,8 @@ class PropertiesPanel(QWidget):
             "来源": "样例数据" if entity["source"] == "sample" else "正常数据",
             **entity.get("properties", {}),
         }
+        if display_status := entity.get("display_status"):
+            fields["显示"] = display_status
         for name, value in fields.items():
             label = QLabel(str(value))
             label.setWordWrap(True)
@@ -484,6 +486,7 @@ class PathPointPanel(QWidget):
 
 class TaskPanel(QWidget):
     selection_changed = Signal()
+    clear_finished_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -493,10 +496,17 @@ class TaskPanel(QWidget):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self._cancel = QToolButton()
         self._rerun = QToolButton()
+        self._clear_finished = QToolButton()
+        self._clear_finished.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        self._clear_finished.setText("清空已完成任务")
+        self._clear_finished.setObjectName("clearFinishedTasksButton")
+        self._clear_finished.setEnabled(False)
+        self._clear_finished.clicked.connect(self.clear_finished_requested)
         controls = QHBoxLayout()
         controls.addStretch()
         controls.addWidget(self._cancel)
         controls.addWidget(self._rerun)
+        controls.addWidget(self._clear_finished)
         layout.addWidget(self._empty)
         layout.addWidget(self.table)
         layout.addLayout(controls)
@@ -510,6 +520,12 @@ class TaskPanel(QWidget):
     def set_rerun_action(self, action):
         self._rerun.setDefaultAction(action)
 
+    def set_clear_finished_visible(self, visible: bool):
+        self._clear_finished.setVisible(visible)
+
+    def set_clear_finished_enabled(self, enabled: bool):
+        self._clear_finished.setEnabled(enabled)
+
     def set_tasks(self, tasks):
         selected = self.selected_task()
         selected_id = selected.get("task_id") if selected else None
@@ -517,7 +533,7 @@ class TaskPanel(QWidget):
         self._empty.setVisible(not tasks)
         self.table.setVisible(bool(tasks))
         with QSignalBlocker(self.table):
-            self.table.clearSelection()
+            self.table.selectionModel().clear()
             self.table.setRowCount(len(tasks))
             for row, task in enumerate(tasks):
                 status = task["status"]

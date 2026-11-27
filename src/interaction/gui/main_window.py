@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from threading import RLock
+from time import perf_counter_ns
 from typing import Any
 
 from PySide6.QtCore import QFile, QSettings, QSignalBlocker, QTimer, Qt, Signal, Slot
@@ -25,8 +26,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.contracts.ui_messages import DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
-from core.contracts.model_messages import ModelUpdated, PcaUpdated
+from core.contracts.ui_messages import CommandReply, DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
+from core.contracts.model_messages import MODEL_DISPLAY_CONTROL, ModelDisplayNotice, ModelUpdated, PcaUpdated
 
 from .actions import MENU_OBJECT_NAMES, build_action_registry
 from .file_import_dialog import FileImportDialog
@@ -36,6 +37,7 @@ from .pca_edit_dialog import PcaEditDialog
 from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
 from .workbench_controller import WorkbenchController
+from .workbench_model_display import WorkbenchModelDisplay
 
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "main_window.ui"
@@ -176,10 +178,17 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event: Any) -> None:
         super().showEvent(event)
+        if hasattr(self, "_model_display"):
+            self._model_display.window_shown()
         if self._pending_model_draws:
             for block, result in self._pending_model_draws.items():
                 self._model_draw_retries[block] = (result.version, 0)
             self._model_draw_retry_timer.start(0)
+
+    def hideEvent(self, event: Any) -> None:
+        if hasattr(self, "_model_display"):
+            self._model_display.window_hidden()
+        super().hideEvent(event)
 
     def _retry_model_draws(self) -> None:
         if self._closing:
@@ -239,6 +248,7 @@ class MainWindow(QMainWindow):
             resources=self._resource_panel, on_release=self._remove_released_model,
             pose_context_available=self._pose_context_available,
         )
+        self._model_display = WorkbenchModelDisplay(self, self._controller, self._viewport)
         self._action_registry = build_action_registry(self, include_preview=self._mode == "preview")
         self._connect_workbench_actions()
         self._history_shortcuts = []
@@ -333,6 +343,7 @@ class MainWindow(QMainWindow):
         if not self._closing and self.isVisible() and not self._controller.confirm_model_history_close():
             event.ignore()
             return
+        self._model_display.close()
         self._controller._undo_session.close()
         with self._display_lock:
             self._closing = True
@@ -411,6 +422,7 @@ class MainWindow(QMainWindow):
                 and self._controller._opacity_gesture is None)
 
     def _remove_released_model(self, block: str, *, retained_version=None) -> None:
+        self._model_display.discard(block, version=retained_version)
         if retained_version is None:
             self._model_versions.pop(block, None)
         else:
@@ -658,6 +670,14 @@ class MainWindow(QMainWindow):
 
     @Slot(object)
     def _on_display_gui(self, content: Any) -> None:
+        if self._closing:
+            return
+        if isinstance(content, CommandReply) and content.action_id == MODEL_DISPLAY_CONTROL:
+            self._model_display.handle_reply(content)
+            return
+        if isinstance(content, ModelDisplayNotice):
+            self._model_display.accept(content)
+            return
         if (isinstance(content, TaskEvent)
                 and content.status in {"failed", "cancelled"}
                 and content.diagnostics.get("action_id") == "model.transform"):
@@ -691,6 +711,11 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"成果: {content}", 3000)
 
     def _display_model(self, result: ModelUpdated) -> None:
+        if result.display_identity is not None:
+            self._model_display.receive_geometry(result)
+            return
+        if self._model_display.supersedes_legacy(result.block, result.version):
+            return
         identity = result.block, result.workpiece_frame_id
         if identity in self._controller._discarded_frames:
             return
@@ -710,6 +735,8 @@ class MainWindow(QMainWindow):
                 return
         if retained and result.version <= retained[2]:
             return
+        if result.version > minimum:
+            self._model_display.discard(result.block, version=result.version - 1)
         previous = self._pending_model_draws.get(result.block)
         if previous is None or result.version > previous.version:
             self._model_draw_retries[result.block] = (result.version, 0)
@@ -729,27 +756,35 @@ class MainWindow(QMainWindow):
         models.presentations.pop(identity, None)
         models.model_presented((f"live:{result.block}", result.workpiece_frame_id))
 
+    def _install_model_geometry(self, result: ModelUpdated, *, fit: bool) -> int:
+        import pyvista as pv
+        import trimesh
+
+        mesh = result.mesh
+        started = perf_counter_ns()
+        if isinstance(mesh, trimesh.Trimesh):
+            mesh = pv.PolyData.from_regular_faces(mesh.vertices, mesh.faces)
+        if not isinstance(mesh, pv.DataSet):
+            raise TypeError("unsupported model geometry")
+        if result.reservation_id is not None and self._log_service is not None:
+            self._log_service.info("model_display_conversion", block=result.block, version=result.version,
+                                   reservation_id=result.reservation_id, start_ns=started, end_ns=perf_counter_ns())
+        managed = {"model_identity": result.display_identity, "reservation_id": result.reservation_id}
+        actor = self._viewport.add_mesh(
+            mesh, source=result.source, block=result.block,
+            name=f"model_{result.block}", reset_camera=fit and not self._viewport.has_model(result.block),
+            **(managed if result.display_identity is not None else {}),
+        )
+        if actor is None:
+            raise RuntimeError("视口尚未就绪")
+        entity = self._controller.state.entities.get(f"live:{result.block}", {})
+        self._viewport.set_model_visible(result.block, entity.get("visible", True))
+        return mesh.n_cells
+
     def _render_committed_model(self, result: ModelUpdated, *, select: bool, fit: bool = False) -> None:
-        """Draw the full mesh for a registered model revision."""
+        """Draw via the legacy workbench display path."""
         try:
-            import pyvista as pv
-            import trimesh
-
-            mesh = result.mesh
-            if isinstance(mesh, trimesh.Trimesh):
-                mesh = pv.PolyData.from_regular_faces(mesh.vertices, mesh.faces)
-            if not isinstance(mesh, pv.DataSet):
-                raise TypeError("unsupported model geometry")
-
-            actor = self._viewport.add_mesh(
-                mesh, source=result.source, block=result.block,
-                name=f"model_{result.block}", reset_camera=fit and not self._viewport.has_model(result.block),
-            )
-            if actor is None:
-                raise RuntimeError("视口尚未就绪")
-            entity = self._controller.state.entities.get(f"live:{result.block}")
-            visible = entity.get("visible", True) if entity else True
-            self._viewport.set_model_visible(result.block, visible)
+            cells = self._install_model_geometry(result, fit=fit)
         except Exception as exc:
             self._viewport.remove_model_block(result.block)
             if select:
@@ -770,7 +805,10 @@ class MainWindow(QMainWindow):
         if select:
             self._set_selection(result.source, result.block)
         self._viewport.render()
+        self._log_model_ready(result.block, result.version, cells)
+
+    def _log_model_ready(self, block, version, cells, **details):
         if self._log_service is not None:
             self._log_service.info(
-                "model_viewport_ready", block=result.block, version=result.version, rendered_cells=mesh.n_cells,
+                "model_viewport_ready", block=block, version=version, rendered_cells=cells, **details,
             )

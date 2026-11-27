@@ -2,6 +2,7 @@ from pathlib import Path
 from shutil import copy2
 from time import monotonic, sleep
 
+import pytest
 from PySide6.QtCore import QSettings, QTimer, Qt
 from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
@@ -9,6 +10,7 @@ from PySide6.QtWidgets import QApplication, QMenu
 
 from interaction.gui import main_window
 from interaction.gui.preview_window_session import create_workbench_window
+from interaction.gui.workbench_model_display import WorkbenchModelDisplay
 from main import build_app_context
 
 
@@ -39,8 +41,13 @@ def _click_menu_action(app, expected, failures):
     failures.append(AssertionError("context menu did not open"))
 
 
-def test_live_model_visibility_context_menu_and_redraw(monkeypatch, tmp_path):
+@pytest.mark.parametrize("managed", (False, True), ids=("legacy", "managed"))
+def test_live_model_visibility_context_menu_and_redraw(monkeypatch, tmp_path, managed):
     app = QApplication.instance() or QApplication([])
+    if managed and app.platformName() == "offscreen":
+        pytest.skip("Managed display completion requires an actual OpenGL frame")
+    if not managed:
+        monkeypatch.setattr(WorkbenchModelDisplay, "start", lambda _display: None)
     monkeypatch.setattr(main_window, "QSettings", lambda *_: QSettings(str(tmp_path / "settings.ini"), QSettings.Format.IniFormat))
     context = build_app_context(max_workers=2)
     window = create_workbench_window(context, mode="normal")
@@ -72,6 +79,9 @@ def test_live_model_visibility_context_menu_and_redraw(monkeypatch, tmp_path):
         item_b = tree._items[b["entity_id"]]
         tree.tree.setCurrentItem(item_b)
         window.show()
+        if managed:
+            assert _wait(app, lambda: all(window._model_display._models[row["block"]].notice.state == "displayed"
+                                          for row in (a, b)))
         failures = []
         point = tree.tree.visualItemRect(item_a).center()
         QTest.mousePress(tree.tree.viewport(), Qt.MouseButton.RightButton, pos=point)
@@ -117,14 +127,21 @@ def test_live_model_visibility_context_menu_and_redraw(monkeypatch, tmp_path):
         assert not actor_a.GetVisibility() and window._viewport._models[b["block"]]["actor"].GetVisibility()
 
         controller.submit("import.workpiece", {"path": str(paths[0])})
-        assert _wait(app, lambda: window._viewport._models.get(a["block"], {}).get("actor") is not None
-                     and window._viewport._models[a["block"]]["actor"] is not actor_a)
-        actor_a = window._viewport._models[a["block"]]["actor"]
-        assert not actor_a.GetVisibility()
+        if managed:
+            assert _wait(app, lambda: a["block"] in window._model_display._models
+                         and window._model_display._models[a["block"]].notice.state == "paused")
+            assert not window._viewport.has_model(a["block"])
+        else:
+            assert _wait(app, lambda: window._viewport._models[a["block"]]["actor"] is not actor_a)
+            assert not window._viewport._models[a["block"]]["actor"].GetVisibility()
         assert "已隐藏" in tree._items[a["entity_id"]].text(0)
         assert window._viewport._models[b["block"]]["actor"].GetVisibility()
         assert controller._projection_target()[0] == target_before[0]
         assert controller._projection_target()[4] == target_before[4]
+        if managed:
+            controller.set_model_visible(a["block"], True)
+            assert _wait(app, lambda: window._model_display._models[a["block"]].notice.state == "displayed")
+            assert window._viewport._models[a["block"]]["actor"].GetVisibility()
     finally:
         window.close()
         app.processEvents()

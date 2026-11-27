@@ -12,6 +12,7 @@ from __future__ import annotations
 import math
 import os
 import threading
+from time import perf_counter_ns
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -83,6 +84,10 @@ class ViewportWidget(QWidget):
         self._startup_render_observer: int | None = None
         self._lock = threading.RLock()
         self._models: dict[str, dict] = {}      # 模型注册表：source -> {actor, block, mesh}
+        self._frame_callback: Callable[[int, tuple, bool], None] | None = None
+        self._frame_number = 0
+        self._withdraw_cover: QLabel | None = None
+        self._withdraw_after_frame = 0
         self._overlays: dict[str, Any] = {}
         self._result_actor: Any | None = None   # 最近一次添加的模型 actor（尺度兜底）
         self._current_source: str | None = None  # 最近一次添加的模型身份（source 文件名）
@@ -295,6 +300,8 @@ class ViewportWidget(QWidget):
     def resizeEvent(self, event: Any) -> None:
         self.cancel_click_selection()
         super().resizeEvent(event)
+        if self._withdraw_cover is not None:
+            self._withdraw_cover.setGeometry(self.rect())
         axes, pca = self._corner_viewports()
         if self._origin_marker is not None and self._interactor is not None:
             self._interactor.renderer.axes_widget.SetViewport(*axes)
@@ -355,6 +362,9 @@ class ViewportWidget(QWidget):
         mesh: Any,
         source: str | None = None,
         block: str | None = None,
+        *,
+        model_identity: Any = None,
+        reservation_id: Any = None,
         **kwargs: Any,
     ) -> Any | None:
         """向场景添加网格（多模型共存：异 source 并存，同 source 覆盖注册）。
@@ -382,9 +392,135 @@ class ViewportWidget(QWidget):
             identity = block or source
             self._current_source = identity
             if identity is not None:
-                self._models[identity] = {"actor": actor, "block": block, "mesh": mesh, "source": source}
+                self._models[identity] = {"actor": actor, "block": block, "mesh": mesh, "source": source,
+                                          "model_identity": model_identity, "reservation_id": reservation_id}
         self.render()
         return actor
+
+    def set_model_frame_callback(self, callback: Callable[[int, tuple, bool], None] | None) -> None:
+        """Receive actual VTK frame completion and the registered members frozen at frame start."""
+        self._frame_callback = callback
+
+    def _model_frame_members(self) -> tuple:
+        return tuple((model["model_identity"], model["reservation_id"]) for model in self._models.values()
+                     if model.get("reservation_id") is not None and model["actor"].GetVisibility())
+
+    def _render_model_frame(self, plotter: Any, members: tuple) -> None:
+        """Match a Start/End pair inside this call, excluding native picks and skipped renders."""
+        from vtkmodules.vtkCommonCore import vtkOutputWindow
+
+        self._frame_number += 1
+        frame_number = self._frame_number
+        window = plotter.render_window
+        output = vtkOutputWindow.GetInstance()
+        owner = threading.get_ident()
+        started = ended = start_ns = end_ns = 0
+        failed = False
+
+        def start(_object, _event):
+            nonlocal started, start_ns, members
+            started += 1
+            start_ns = perf_counter_ns()
+            members = self._model_frame_members()
+
+        def end(_object, _event):
+            nonlocal ended, end_ns
+            if started == 1:
+                ended += 1
+                end_ns = perf_counter_ns()
+
+        def error(_object, _event):
+            nonlocal failed
+            if threading.get_ident() == owner:
+                failed = True
+
+        observers = []
+        try:
+            for target, event, callback in ((window, "StartEvent", start), (window, "EndEvent", end),
+                                            (window, "ErrorEvent", error), (output, "ErrorEvent", error)):
+                observers.append((target, target.AddObserver(event, callback)))
+            plotter.render()
+            failed = failed or bool(window.GetAbortRender()) or bool(window.GetNeverRendered())
+        except Exception:
+            failed = True
+        finally:
+            for target, observation in observers:
+                target.RemoveObserver(observation)
+        succeeded = not failed and started == ended == 1
+        if succeeded and frame_number > self._withdraw_after_frame:
+            self._dismiss_withdraw_cover()
+        if self._log_service is not None and members:
+            self._log_service.info("model_display_frame", frame_number=frame_number, start_ns=start_ns,
+                                   end_ns=end_ns, reservation_ids=[number for _, number in members], success=succeeded)
+        if self._frame_callback is not None:
+            self._frame_callback(frame_number, members, succeeded)
+
+    def _dismiss_withdraw_cover(self) -> None:
+        cover, self._withdraw_cover = self._withdraw_cover, None
+        if cover is not None:
+            cover.hide()
+            cover.deleteLater()
+
+    def model_presentation_identity(self, block: str) -> Any:
+        """Return the registered presentation identity for a block, including hidden actors."""
+        with self._lock:
+            meta = next((m for m in self._models.values() if m.get("block") == block), None)
+            return None if meta is None else meta.get("model_identity")
+
+    def model_presentation_actor(self, block: str, expected_identity: Any) -> Any | None:
+        """Return the registered actor, visible or hidden, only for an exact identity match."""
+        with self._lock:
+            meta = next((m for m in self._models.values() if m.get("block") == block
+                         and m.get("model_identity") == expected_identity), None)
+            return None if meta is None else meta.get("actor")
+
+    def finish_model_presentation(self, identity: Any, reservation_id: str) -> None:
+        with self._lock:
+            model = self._models.get(identity.block)
+            if (model is not None and model.get("model_identity") == identity
+                    and model.get("reservation_id") == reservation_id):
+                model["reservation_id"] = None
+
+    def withdraw_model_presentation(self, block: str, expected_identity: Any) -> bool:
+        """Withdraw only the actor whose current registration matches expected_identity."""
+        self.cancel_click_selection()
+        with self._lock:
+            entry = next(((key, meta) for key, meta in self._models.items()
+                          if meta.get("block") == block and meta.get("model_identity") == expected_identity), None)
+            if entry is None:
+                return False
+            key, meta = entry
+            actor, plotter = meta["actor"], self._interactor
+            if self._withdraw_cover is None:
+                cover = QLabel("显示更新中", self)
+                cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                cover.setStyleSheet("background-color: #1e1e1e; color: #cccccc;")
+                cover.setGeometry(self.rect())
+                cover.raise_()
+                cover.show()
+                self._withdraw_cover = cover
+            self._withdraw_after_frame = self._frame_number
+            selected = self._selected_source == key
+            actor.SetVisibility(False)
+            actor.PickableOff()
+            del self._models[key]
+            if self._result_actor is actor:
+                self._result_actor = None
+            if self._current_source == key:
+                self._current_source = next(iter(self._models), None)
+            if selected:
+                self._selected_source = self._selected_block = None
+        if plotter is not None:
+            try:
+                plotter.remove_actor(actor, render=False)
+            except Exception:
+                pass  # The old actor was already made invisible and unpickable.
+            if selected:
+                self.cancel_drag()
+                self._show_bbox(plotter, None)
+                self.remove_pca_ball()
+            self.render()
+        return True
 
     def add_overlay(self, name: str, mesh: Any, **style: Any) -> Any | None:
         """Add pickable geometry without affecting model selection or camera bounds."""
@@ -1244,6 +1380,10 @@ class ViewportWidget(QWidget):
                     )
                 except Exception as exc:  # noqa: BLE001 — diagnostics should not block rendering
                     self._log_service.warning("render_backend_unavailable", error=str(exc))
+        members = self._model_frame_members()
+        if members or self._withdraw_cover is not None:
+            self._render_model_frame(plotter, members)
+            return
         try:
             plotter.render()
         except Exception:  # noqa: BLE001
@@ -1283,6 +1423,7 @@ class ViewportWidget(QWidget):
         self._remove_startup_render_observer()
         self._remove_pca_renderer()
         self._frame_timer.stop()
+        self._dismiss_withdraw_cover()
         interactor = self._interactor
         if interactor is not None:
             try:

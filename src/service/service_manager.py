@@ -33,13 +33,16 @@ from core.contracts.ui_messages import (
     POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_SESSION_CLOSE,
     ResourceSnapshot, TaskEvent,
 )
-from core.contracts.model_messages import ModelUpdated, PcaUpdated, SurfaceProjectionUpdated
+from core.contracts.model_messages import (
+    ModelDisplayIdentity, ModelDisplayNotice, ModelUpdated, PcaUpdated, SurfaceProjectionUpdated,
+)
 
 from .task_registry import TaskSpec, build_task_specs
 from .execution.network_hardware_comm import NetworkHardwareComm
 from .execution.one_shot_compute.computation_module import ComputationModule
 from .execution.one_shot_compute.model_transform_module import ModelTransformModule
-from .execution.one_shot_compute.model_content_history import ModelContentHistory, ModelRetentionError
+from .execution.one_shot_compute.model_content_history import ModelContentHistory, ModelPressureError, ModelRetentionError
+from .execution.one_shot_compute.model_memory_budget import sample_windows_memory
 from .execution.one_shot_compute.stl_import_module import StlImportModule, block_name_for
 from .execution.pose_operation_receipts import PoseOperationReceipts
 from .execution.simulation_step import SimulationStep
@@ -68,6 +71,7 @@ class ServiceManager:
         max_workers: int | None = None,
         handler_overrides: dict[str, Callable[..., Any]] | None = None,
         task_specs: dict[str, TaskSpec] | None = None,
+        *, memory_sampler: Callable | None = None,
     ) -> None:
         self._lock = threading.RLock()
         self._memory_manager = memory_manager     # 核心区 MemoryManager
@@ -139,7 +143,7 @@ class ServiceManager:
         )
         self._pose_receipts = PoseOperationReceipts()
         self._model_content = ModelContentHistory(
-            dyn_mgr, self._model_transform._pose_history,
+            dyn_mgr, self._model_transform._pose_history, memory_sampler=memory_sampler or sample_windows_memory,
         ) if dyn_mgr is not None else None
 
         # 任务登记与协作式取消
@@ -149,6 +153,7 @@ class ServiceManager:
         self._task_sequence = 0
         self._resource_revision = 0
         self._releasing: set[str] = set()
+        self._uncertain_imports: dict = {}
         self._submitted_config: dict[str, Any] = {}
         # 进度 / 错误回传（-> 业务层）
         self._progress_callbacks: list[Callable[[str, float], None]] = []
@@ -380,7 +385,7 @@ class ServiceManager:
             self._task_event(event)
 
     def _block_busy(self, block_name: str) -> bool:
-        return block_name in self._releasing or any(
+        return block_name in self._releasing or block_name in self._uncertain_imports or any(
             task.get("block_name") == block_name and task["status"] in _ACTIVE
             for task in self._tasks.values()
         )
@@ -434,6 +439,39 @@ class ServiceManager:
         elif action == POSE_RECEIPT_QUERY:
             result = self._pose_receipts.query(history_session, operation_number)
             on_result({"pose_receipt_status": result.status, "pose_receipt": result.receipt})
+
+    def _handle_model_display(self, _task_id, *, payload, on_result):
+        session, action = payload.get("session"), payload.get("operation")
+        if self._model_content is None or not isinstance(session, str) or not 0 < len(session) <= 80:
+            raise ValueError("invalid model display session")
+        identity = None
+        number = payload.get("reservation_id")
+        if action in {"claim", "retry", "complete", "stop"}:
+            identity = ModelDisplayIdentity(**payload["identity"])
+            if identity.session != session or not isinstance(identity.block, str) or not isinstance(identity.frame, str):
+                raise ValueError("invalid model display identity")
+            if type(identity.generation) is not int or type(identity.version) is not int:
+                raise ValueError("invalid model display version")
+            if (number is None and action != "retry") or (number is not None and not isinstance(number, str)):
+                raise ValueError("invalid model reservation")
+        if action == "complete" and (type(payload.get("frame_number")) is not int or payload["frame_number"] < 1):
+            raise ValueError("invalid displayed frame number")
+        result, mesh = self._model_content.display_control(
+            session, action, protocol=payload.get("protocol"), identity=identity, number=number,
+            reason=payload.get("reason"),
+        )
+        if action in {"negotiate", "disconnect"} and self._log_service is not None:
+            self._log_service({"event": "model_display_protocol", "session": session, "operation": action,
+                               "protocol": result.get("protocol")})
+        if action == "claim":
+            result["current"] = mesh is not None
+            if mesh is not None:
+                try:
+                    self._display.dispatch_result(mesh)
+                except Exception as exc:
+                    # Delivery may already be queued. Reclaiming the same number is idempotent.
+                    result["delivery_error"] = str(exc)
+        on_result({"operation": action, **result})
 
     def _submit_long_task(self, task_id, kind, handler, params, context=None) -> bool:
         with self._lock:
@@ -511,9 +549,31 @@ class ServiceManager:
                 return
             cancelled = task["status"] == "cancelling" or isinstance(error, CancelledError)
             status = "cancelled" if cancelled else "failed" if error is not None else "succeeded"
-            if task.pop("allocated_here", False) and status != "succeeded":
-                self._memory_manager.dynamic_memory.deallocate(task["block_name"])
-                self._resource_revision += 1
+            publication = task.pop("import_publication", None)
+            recovered = None
+            uncertain = False
+            if publication is not None:
+                try:
+                    recovered = self._model_content.recover_import(publication)
+                except Exception as exc:
+                    error = exc
+                    uncertain = True
+                if recovered is not None:
+                    status = "succeeded"
+                    if error is not None or cancelled:
+                        task["message"] = "模型已导入，显示待恢复"
+                elif not publication.uncommitted:
+                    uncertain = True
+                if uncertain:
+                    self._uncertain_imports[task["block_name"]] = publication
+            allocation = task.pop("empty_allocation", None)
+            if allocation is not None and status != "succeeded" and not uncertain:
+                dyn = self._memory_manager.dynamic_memory
+                block, version = allocation
+                with dyn.guard_block_version(block.name, block, version) as current:
+                    if current and block.get("mesh") is None and block.get("workpiece_frame_id") is None:
+                        dyn.deallocate(block.name)
+                        self._resource_revision += 1
             task.pop("future", None)
             self._cancel_flags.discard(task_id)
             task["status"] = status
@@ -522,20 +582,27 @@ class ServiceManager:
             operation = task["params"].get("pose_operation")
             if operation is not None:
                 session, number, _fingerprint = operation
-                if error is not None or cancelled:
-                    receipt = ({"committed": False, "effect": False,
-                                "reason_code": "model_retention_limit", **error.details}
-                               if isinstance(error, ModelRetentionError) else
-                               {"committed": False, "effect": False,
-                                "reason": "任务已取消" if cancelled else str(error)})
+                if recovered is not None:
+                    self._finish_pose_operation(operation, recovered)
+                elif error is not None or cancelled:
+                    receipt = {"committed": False, "effect": False,
+                               "reason": "任务已取消" if cancelled else str(error)}
+                    if uncertain:
+                        receipt.update(unknown=True, reason="导入发布状态待核对，已保留现场")
+                    elif isinstance(error, (ModelRetentionError, ModelPressureError)):
+                        receipt.update(error.details)
+                        receipt["reason_code"] = ("model_retention_limit" if isinstance(error, ModelRetentionError)
+                                                  else "model_memory_pressure")
                     self._finish_pose_operation(operation, receipt)
                 receipt = self._pose_receipts.query(session, number).receipt
                 if receipt is not None:
                     task["pose_receipt"] = receipt
+                    if receipt.get("committed") and task["kind"] == POSE_PLAYBACK_ACTION:
+                        status = task["status"] = "succeeded"
             if task_spec is not None and task_spec.clear_params:
                 task["params"] = {}
-            if error is not None and not cancelled:
-                task["message"] = str(error)
+            if error is not None and status == "failed":
+                task["message"] = "导入发布状态待核对，已保留现场" if uncertain else str(error)
                 task["error"] = str(error)
                 if isinstance(error, StaleProjectionMesh):
                     task["reason_code"] = "stale_mesh"
@@ -544,6 +611,12 @@ class ServiceManager:
             event = self._task_snapshot(task_id, task)
         if status == "failed":
             self._notify_error(task_id, error)
+        receipt = task.get("pose_receipt") or recovered or {}
+        if "budget" in receipt and self._log_service is not None:
+            self._log_service({"event": "model_memory_budget", "task_id": task_id, "block": task["block_name"],
+                               "committed": receipt["committed"], "budget": receipt["budget"],
+                               "publication_ns": receipt.get("publication_ns"),
+                               "reservation_id": (receipt.get("display") or {}).get("reservation_id")})
         self._publish_task(event)
         self._prune_tasks()
 
@@ -600,11 +673,15 @@ class ServiceManager:
         dyn = self._memory_manager.dynamic_memory if self._memory_manager is not None else None
         if dyn is None or ext is None:
             raise RuntimeError("动态内存管理器不可用")
-        if dyn.get_block(block) is None:
-            if not ext.receive_task(task_id, block):
-                raise RuntimeError(f"分配内存块失败：{block}")
-            with self._lock:
-                self._tasks[task_id]["allocated_here"] = True
+        with self._lock, dyn.guard_lifecycle():
+            task = self._tasks[task_id]
+            if dyn.get_block(block) is None:
+                if not ext.receive_task(task_id, block):
+                    raise RuntimeError(f"分配内存块失败：{block}")
+                allocated = dyn.get_block(block)
+                if allocated is None:
+                    raise RuntimeError(f"未取得已分配内存块：{block}")
+                task["empty_allocation"] = (allocated, allocated.version)
                 self._resource_revision += 1
 
         def check_cancelled() -> None:
@@ -622,6 +699,8 @@ class ServiceManager:
                 "expected_version": expected_version,
                 "expected_source_sha256": expected_source_sha256,
                 "on_pose_commit": lambda receipt: self._finish_pose_operation(pose_operation, receipt),
+                "display_session": session,
+                "on_prepare_publication": lambda publication: task.__setitem__("import_publication", publication),
             }
         return self._stl_import.run(
             self._requester,
@@ -743,7 +822,7 @@ class ServiceManager:
                     "limit_items": retained.get("limit_items"),
                     "limit_bytes": retained.get("limit_bytes"),
                 })
-            snapshot = ResourceSnapshot(self._resource_revision, rows)
+            snapshot = ResourceSnapshot(self._resource_revision, rows, retained.get("budget"))
         self._display.dispatch_result(snapshot)
 
     def _handle_resource_release(
@@ -883,14 +962,17 @@ class ServiceManager:
                     if handle == "model:remove" and direction == "redo":
                         receipt = self._model_content.remove(
                             f"model:{pose_operation[0]}:{pose_operation[1]}", block_name,
-                            current_version, current_frame, on_commit=on_commit,
+                            current_version, current_frame, on_commit=on_commit, session=pose_operation[0],
                         )
                     else:
                         receipt = self._model_content.play(
                             handle, direction, block_name, current_version, current_frame,
-                            on_commit=on_commit,
+                            on_commit=on_commit, session=pose_operation[0],
+                            operation_id=f"model:{pose_operation[0]}:{pose_operation[1]}",
                         )
-                    if receipt["present"]:
+                    if "display" in receipt:
+                        self._display.dispatch_result(ModelDisplayNotice.from_data(receipt["display"]))
+                    elif receipt["present"]:
                         restored = self._memory_manager.dynamic_memory.get_block(block_name)
                         data = restored.snapshot(("mesh", "source", "workpiece_frame_id"))[1] if restored else {}
                         message = ModelUpdated(

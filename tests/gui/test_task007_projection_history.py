@@ -165,6 +165,8 @@ def test_move_undo_keeps_old_draft_until_matching_scene_is_loaded(monkeypatch, t
 
 
 def test_cancelled_projection_can_be_rerun_from_selected_terminal_task(monkeypatch, tmp_path):
+    from PySide6.QtWidgets import QToolButton
+
     from core.contracts.model_messages import SurfaceProjectionUpdated
     from core.contracts.ui_messages import DEFECT_PROJECT_ACTION
     from service.execution.one_shot_compute import surface_projection
@@ -208,6 +210,11 @@ def test_cancelled_projection_can_be_rerun_from_selected_terminal_task(monkeypat
         cancel = window._action_registry.actions["task.cancel"]
         assert not rerun.isEnabled()
         wait_for(app, cancel.isEnabled, message="Selected projection task did not enable Cancel")
+        clear_finished = panel.findChild(QToolButton, "clearFinishedTasksButton")
+        assert clear_finished.isEnabled()
+        clear_finished.click()
+        assert panel.selected_task()["task_id"] == projection_task.task_id
+        assert panel.table.rowCount() == 1 and cancel.isEnabled()
         cancel.trigger()
         wait_for(app, lambda: panel.selected_task()["status"] == "cancelling")
         assert not rerun.isEnabled()

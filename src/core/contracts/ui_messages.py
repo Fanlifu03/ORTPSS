@@ -109,9 +109,11 @@ class Capability:
 class ResourceSnapshot:
     revision: int
     rows: list[dict[str, Any]]
+    history_budget: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         _validate_plain(self.rows)
+        _validate_plain(self.history_budget)
 
 
 def _validate_identity(request_id: str, identity: str, project_id: str | None, generation: int) -> None:

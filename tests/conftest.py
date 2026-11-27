@@ -25,6 +25,16 @@ def pytest_configure() -> None:
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
+@pytest.fixture(autouse=True)
+def deterministic_workbench_memory(monkeypatch):
+    """Model tests can run independently of background pressure on the test host."""
+    from service import service_manager
+    from service.execution.one_shot_compute.model_memory_budget import GIB, MemorySample
+
+    sample = MemorySample(32 * GIB, 24 * GIB, 30 * GIB, 40 * GIB, "test fixture")
+    monkeypatch.setattr(service_manager, "sample_windows_memory", lambda: sample)
+
+
 def pytest_addoption(parser: pytest.Parser) -> None:
     group = parser.getgroup("ortpss test data")
     group.addoption(

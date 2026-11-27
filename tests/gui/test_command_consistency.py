@@ -241,7 +241,7 @@ def test_resource_snapshot_removal_clears_live_selection(monkeypatch):
     resources = Mock()
     resources._rows = {"block-a": {"block": "block-a"}}
     resources.isVisible.return_value = True
-    resources.update_snapshot.side_effect = lambda rows: setattr(
+    resources.update_snapshot.side_effect = lambda rows, _history_budget: setattr(
         resources, "_rows", {row["block"]: row for row in rows},
     )
     on_select, on_release = Mock(), Mock()

@@ -33,7 +33,7 @@ from concurrent.futures import Future
 from time import perf_counter
 from typing import Any
 
-from core.contracts.model_messages import ModelUpdated
+from core.contracts.model_messages import ModelDisplayNotice, ModelUpdated
 
 
 def block_name_for(path: str) -> str:
@@ -105,6 +105,8 @@ class StlImportModule:
         expected_version: int | None = None,
         on_pose_commit: Callable[[dict], None] | None = None,
         expected_source_sha256: str | None = None,
+        display_session: str | None = None,
+        on_prepare_publication: Callable[[Any], None] | None = None,
     ) -> Future | None:
         """导入 STL：在一次性计算中异步解析、直写、显示回传。
 
@@ -144,6 +146,8 @@ class StlImportModule:
             expected_version,
             on_pose_commit,
             expected_source_sha256,
+            display_session,
+            on_prepare_publication,
             on_progress=on_progress,
             on_error=on_error,
             inject_progress=True,
@@ -175,6 +179,8 @@ class StlImportModule:
         expected_version: int | None = None,
         on_pose_commit: Callable[[dict], None] | None = None,
         expected_source_sha256: str | None = None,
+        display_session: str | None = None,
+        on_prepare_publication: Callable[[Any], None] | None = None,
         *, report_progress: Callable[[float], None] | None = None,
     ) -> Any:
         """在服务层线程中：trimesh 解析 + PCA 计算 -> 直写动态内存 -> 异步读回显示。
@@ -305,13 +311,17 @@ class StlImportModule:
         workpiece_frame_id = str(uuid4())
         model_data = {"source": source, "pca": pca, "mesh": mesh,
                       "workpiece_frame_id": workpiece_frame_id}
+        notice = None
         if content_history is not None and pose_operation_id:
             receipt = content_history.commit_import(
                 pose_operation_id, block, input_version, model_data,
                 allow_loss=allow_loss, expected_frame=expected_frame,
                 expected_version=expected_version, on_commit=on_pose_commit,
+                session=display_session, on_prepare=on_prepare_publication,
             )
             version = receipt["version"]
+            if "display" in receipt:
+                notice = ModelDisplayNotice.from_data(receipt["display"])
         else:
             version = block.set_if_version(input_version, model_data)
             if version is None:
@@ -322,11 +332,14 @@ class StlImportModule:
                 "chunked_binary": chunked_binary, "vertices": len(mesh.vertices),
                 "faces": len(mesh.faces) if isinstance(mesh, trimesh.Trimesh) else None,
                 "source_sha256": input_sha256,
+                "history_mode": "automatic" if notice is not None else "fixed" if pose_operation_id else "ordinary",
+                "parse_end_ns": round(parsed * 1_000_000_000),
+                "pca_end_ns": round(pca_done * 1_000_000_000),
                 "parse_ms": round((parsed - start) * 1000, 1),
                 "pca_ms": round((pca_done - parsed) * 1000, 1),
             })
-        result = ModelUpdated(block_name, source, version, mesh,
-                              workpiece_frame_id=workpiece_frame_id, source_path=mesh.metadata["source_path"])
+        result = notice or ModelUpdated(block_name, source, version, mesh,
+                                        workpiece_frame_id=workpiece_frame_id, source_path=mesh.metadata["source_path"])
         if display is not None:
             display.dispatch_result(result)
         return mesh

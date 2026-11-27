@@ -2,16 +2,28 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from sys import getsizeof
 from threading import RLock
+from time import perf_counter_ns
+
+from core.contracts.model_messages import MODEL_DISPLAY_PROTOCOL
+from .model_display_reservations import ModelDisplayReservations
+from .model_memory_budget import FALLBACK, MemorySample, display_size, evaluate_budget, sample_windows_memory
 
 
 class ModelRetentionError(RuntimeError):
     def __init__(self, details):
         self.details = dict(details)
         super().__init__("模型历史空间不足，操作已取消，当前模型和历史已保留")
+
+
+class ModelPressureError(RuntimeError):
+    def __init__(self, details):
+        self.details = {"budget": details}
+        super().__init__("当前内存余量不足，操作已取消，当前模型和历史已保留")
 
 
 @dataclass(frozen=True)
@@ -32,16 +44,82 @@ class _Operation:
     after: _Content | None
 
 
+@dataclass
+class ImportPublication:
+    operation_id: str
+    operation: _Operation
+    menu: object
+    receipt: dict
+    notice: object
+    display_bytes: int
+    written: bool = False
+    finished: bool = False
+    uncommitted: bool = False
+
+
 class ModelContentHistory:
     DATA_PATHS = ("source", "pca", "mesh", "workpiece_frame_id")
 
-    def __init__(self, manager, pose_history, *, max_items=64, max_bytes=512 * 1024 * 1024):
+    def __init__(self, manager, pose_history, *, max_items=64, max_bytes=None, memory_sampler=sample_windows_memory):
         self.manager = manager
         self.pose_history = pose_history
         self.max_items = max_items
         self.max_bytes = max_bytes
         self._lock = RLock()
         self._operations = {}
+        self._memory_sampler = memory_sampler
+        self._last_full_sample = None
+        self._last_budget = None
+        self._display_sessions = set()
+        self._display = ModelDisplayReservations(manager)
+
+    def _budget(self, used, required, size, *, display_only=False):
+        try:
+            sample = self._memory_sampler()
+            if not isinstance(sample, MemorySample):
+                raise TypeError("invalid memory sample")
+        except Exception as exc:
+            sample = MemorySample(sampled_at=datetime.now(timezone.utc).isoformat(), reason=str(exc))
+        decision = evaluate_budget(
+            sample, retained_bytes=used, added_bytes=required, retained_items=len(self._operations),
+            max_items=self.max_items, max_bytes=self.max_bytes, pending_bytes=self._display.pending_bytes,
+            display_bytes=size, display_only=display_only, last_full_sample=self._last_full_sample,
+        )
+        if sample.complete:
+            self._last_full_sample = sample
+        decision.details["decision_ns"] = perf_counter_ns()
+        self._last_budget = decision.details
+        return decision
+
+    def _admit_display(self, mesh):
+        size = display_size(mesh)
+        decision = self._budget(sum(self._sizes().values()), 0, size, display_only=True)
+        return (size, None) if decision.pressure_ok else (0, "模型已恢复，显示因内存不足暂停")
+
+    def display_control(self, session, action, *, protocol=None, identity=None, number=None, reason=None):
+        with self._lock:
+            if action == "negotiate":
+                if type(protocol) is int and protocol == MODEL_DISPLAY_PROTOCOL:
+                    self._display_sessions.add(session)
+                    return {"protocol": MODEL_DISPLAY_PROTOCOL}, None
+                return {}, None
+            if action == "disconnect":
+                self._display_sessions.discard(session)
+                self._display.close(session, drained=True)
+                return {}, None
+            if action in {"complete", "stop"}:
+                return {"settled": self._display.settle(identity, number, completed=action == "complete",
+                                                        reason=reason)}, None
+            if session not in self._display_sessions:
+                return {}, None
+            if action == "query":
+                return {"notices": [asdict(notice) for notice in self._display.notices(session)]}, None
+            if action == "retry":
+                notice = self._display.retry(identity, number, self._admit_display)
+                return {"notice": asdict(notice) if notice is not None else None}, None
+            if action == "claim":
+                return {}, self._display.claim(identity, number)
+            return {}, None
 
     @staticmethod
     def _empty_pose():
@@ -96,26 +174,39 @@ class ModelContentHistory:
                     sizes.update(content.sizes)
         return sizes
 
-    def _preflight(self, block, version, before, after, *, allow_loss=False):
+    def _preflight(self, block, version, before, after, *, allow_loss=False, automatic=False, size=0):
         sizes = self._sizes()
         used = sum(sizes.values())
         for content in (before, after):
             if content is not None:
                 sizes.update(content.sizes)
         required = sum(sizes.values()) - used
-        if len(self._operations) < self.max_items and used + required <= self.max_bytes:
-            return True
+        limit = FALLBACK if self.max_bytes is None else self.max_bytes
+        budget = None
+        if automatic:
+            decision = self._budget(used, required, size)
+            budget = decision.details
+            if not decision.pressure_ok:
+                raise ModelPressureError(budget)
+            limit = budget["L"]
+            allowed = decision.history_ok
+        else:
+            allowed = len(self._operations) < self.max_items and used + required <= limit
+        if allowed:
+            return True, budget
         if allow_loss:
-            return False
+            return False, budget
         frame = before.frame if before is not None else None
         affected = sum(record.block is block for record in self._operations.values())
         raise ModelRetentionError({
             "block": block.name, "expected_version": version, "workpiece_frame_id": frame,
-            "needed_bytes": required, "retained_bytes": used, "limit_bytes": self.max_bytes,
+            "needed_bytes": required, "retained_bytes": used, "limit_bytes": limit,
             "limit_items": self.max_items, "affected_models": [block.name],
+            "limit_reason": "items" if len(self._operations) >= self.max_items else "bytes",
             "affected_pose_history": bool(before and before.pose["cursor"]),
             "affected_history_items": affected,
             "source_sha256": after.values["mesh"].metadata.get("source_sha256") if after else None,
+            **({"budget": budget} if budget is not None else {}),
         })
 
     @staticmethod
@@ -129,7 +220,7 @@ class ModelContentHistory:
                 "present": present, **details}
 
     def commit_import(self, operation_id, block, version, model_data, *, allow_loss=False,
-                      expected_frame=None, expected_version=None, on_commit=None):
+                      expected_frame=None, expected_version=None, on_commit=None, session=None, on_prepare=None):
         with self._lock, self.manager.guard_lifecycle(), self.pose_history.commit_guard(block), \
                 self.manager.guard_block_version(block.name, block, version) as current:
             if not current or (expected_version is not None and version != expected_version):
@@ -144,28 +235,78 @@ class ModelContentHistory:
             after = self._content(model_data, self._empty_pose())
             if after is None:
                 raise ValueError("导入缺少模型内容")
-            retained = self._preflight(block, version, before, after, allow_loss=allow_loss)
+            automatic = session in self._display_sessions
+            size = display_size(model_data["mesh"]) if automatic else 0
+            retained, budget = self._preflight(block, version, before, after, allow_loss=allow_loss,
+                                               automatic=automatic, size=size)
             prepared = self.pose_history.prepare_menu(after.pose, version + 1)
             operation = _Operation(block, before, after)
+            invalidated = [] if retained else [
+                content.frame for saved in self._operations.values() if saved.block is block
+                for content in (saved.before, saved.after) if content is not None
+            ] + [frame]
+            notice = (self._display.plan(session, operation_id, block, version + 1, after.values,
+                                        restoring=False, size=size) if automatic else None)
+            receipt = self._receipt(operation_id, block, version + 1, after.frame, operation, present=True,
+                                    reversible=retained, invalidated_frames=list(dict.fromkeys(invalidated)),
+                                    **({"display": asdict(notice), "budget": budget} if notice else {}))
+            publication = ImportPublication(operation_id, operation, prepared, receipt, notice, size)
+            if on_prepare is not None:
+                on_prepare(publication)
+            self._display.hold(notice, size)
             published = block.set_if_version(version, after.values)
             if published is None:
+                self._display.abandon(notice)
+                publication.uncommitted = True
                 raise ValueError("模型版本已变化，导入未提交")
-            self.pose_history.install_menu(block, after.pose, published, prepared)
-            invalidated = []
-            if retained:
-                self._operations[operation_id] = operation
-            else:
-                invalidated = self._drop_handles(block)
-                self.pose_history.discard_frame_operations(block, {*invalidated, frame})
-                if frame:
-                    invalidated.append(frame)
-            receipt = self._receipt(operation_id, block, published, after.frame, operation, present=True,
-                                    reversible=retained, invalidated_frames=list(dict.fromkeys(invalidated)))
+            publication.written = True
+            receipt["publication_ns"] = perf_counter_ns()
+            self._finish_import(publication)
             if on_commit is not None:
                 on_commit(receipt)
             return receipt
 
-    def remove(self, operation_id, block_name, expected_version, frame_id, *, on_commit=None):
+    def _finish_import(self, publication):
+        if publication.finished:
+            return
+        operation, receipt = publication.operation, publication.receipt
+        block, after = operation.block, operation.after
+        self.pose_history.install_menu(block, after.pose, receipt["version"], publication.menu)
+        if receipt["reversible"]:
+            self._operations[publication.operation_id] = operation
+        else:
+            self._drop_handles(block)
+            self.pose_history.discard_frame_operations(block, receipt["invalidated_frames"])
+        self._display.discard_block(block)
+        if publication.notice is not None and publication.notice.identity.session in self._display_sessions:
+            self._display.install(publication.notice, publication.display_bytes)
+        else:
+            self._display.abandon(publication.notice)
+        publication.finished = True
+
+    def recover_import(self, publication):
+        """Finish bookkeeping after an exception at or after the conditional write."""
+        if publication.finished:
+            return publication.receipt
+        if publication.uncommitted:
+            return None
+        block, receipt = publication.operation.block, publication.receipt
+        with self._lock, self.manager.guard_lifecycle(), self.pose_history.commit_guard(block):
+            if self.manager.get_block(block.name) is not block or block.closed:
+                return None
+            with block.guard_version(receipt["version"]) as current:
+                if current and block.get("workpiece_frame_id") == receipt["workpiece_frame_id"]:
+                    publication.written = True
+                    receipt.setdefault("publication_ns", perf_counter_ns())
+                    self._finish_import(publication)
+                    return receipt
+            with block.guard_version(receipt["version"] - 1) as unchanged:
+                if unchanged and not publication.written:
+                    self._display.abandon(publication.notice)
+                    publication.uncommitted = True
+        return None
+
+    def remove(self, operation_id, block_name, expected_version, frame_id, *, on_commit=None, session=None):
         with self._lock, self.manager.guard_lifecycle():
             block = self.manager.get_block(block_name)
             if block is None:
@@ -177,19 +318,23 @@ class ModelContentHistory:
                 before = self._content(values, self.pose_history.capture_model_state(block, expected_version, frame_id))
                 if before is None or before.frame != frame_id:
                     raise ValueError("工件坐标系已变化，移除未提交")
-                self._preflight(block, expected_version, before, None)
+                _, budget = self._preflight(block, expected_version, before, None,
+                                           automatic=session in self._display_sessions)
                 prepared = self.pose_history.prepare_menu(before.pose, expected_version + 1)
                 published = block.set_if_version(expected_version, before.values)
                 self.manager.detach_block(block_name, block)
+                self._display.discard_block(block)
                 self.pose_history.install_menu(block, before.pose, published, prepared)
                 operation = _Operation(block, before, None)
                 self._operations[operation_id] = operation
-                receipt = self._receipt(operation_id, block, published, before.frame, operation, present=False)
+                receipt = self._receipt(operation_id, block, published, before.frame, operation, present=False,
+                                        **({"budget": budget} if budget is not None else {}))
                 if on_commit is not None:
                     on_commit(receipt)
                 return receipt
 
-    def play(self, handle, direction, block_name, expected_version, frame_id, *, on_commit=None):
+    def play(self, handle, direction, block_name, expected_version, frame_id, *, on_commit=None,
+             session=None, operation_id=None):
         if direction not in ("undo", "redo"):
             raise ValueError("无效的模型历史方向")
         with self._lock, self.manager.guard_lifecycle():
@@ -223,8 +368,18 @@ class ModelContentHistory:
                 elif expected is None:
                     self.manager.attach_block(block_name, block)
                 self.pose_history.install_menu(block, content.pose, published, prepared)
+                self._display.discard_block(block)
+                notice = None
+                if target is not None and session in self._display_sessions:
+                    size, reason = self._admit_display(target.values["mesh"])
+                    notice = self._display.plan(session, operation_id or handle, block, published, target.values,
+                                                restoring=True, size=size, reason=reason)
+                if notice is not None:
+                    self._display.install(notice, size)
                 receipt = self._receipt(handle, block, published, content.frame, operation,
-                                        present=target is not None, restored_from_history=True)
+                                        present=target is not None, restored_from_history=True,
+                                        publication_ns=perf_counter_ns(),
+                                        **({"display": asdict(notice), "budget": self._last_budget} if notice else {}))
                 if on_commit is not None:
                     on_commit(receipt)
                 return receipt
@@ -284,6 +439,7 @@ class ModelContentHistory:
                         return None
                 else:
                     block.close()
+                self._display.discard_block(block)
                 frames = self._drop_handles(block)
                 if frame:
                     frames.append(frame)
@@ -294,6 +450,8 @@ class ModelContentHistory:
 
     def close_session(self, session):
         with self._lock, self.manager.guard_lifecycle():
+            self._display_sessions.discard(session)
+            self._display.close(session)
             blocks = {op.block for handle, op in self._operations.items() if handle.startswith(f"model:{session}:")}
             for block in blocks:
                 self._drop_handles(block, session=session)
@@ -314,7 +472,11 @@ class ModelContentHistory:
                     rows.append({"block": block.name, "version": version, **values,
                                  "retained": True, "present": False})
             return {"retained_items": len(self._operations), "retained_bytes": sum(self._sizes().values()),
-                    "limit_items": self.max_items, "limit_bytes": self.max_bytes, "items": rows}
+                    "limit_items": self.max_items,
+                    "limit_bytes": (self._last_budget.get("L") if self._last_budget else
+                                    FALLBACK if self.max_bytes is None else self.max_bytes),
+                    "budget": self._last_budget, "pending_display_bytes": self._display.pending_bytes,
+                    "items": rows}
 
     def diagnostics(self):
         return self.retained_info()
