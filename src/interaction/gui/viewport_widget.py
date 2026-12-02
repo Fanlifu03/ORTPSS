@@ -69,6 +69,7 @@ class ViewportWidget(QWidget):
     camera_interaction_started = Signal(str)
     camera_interaction_finished = Signal()
     camera_interaction_cancelled = Signal()
+    model_drag_changed = Signal(bool)
 
     def __init__(
         self,
@@ -123,6 +124,7 @@ class ViewportWidget(QWidget):
         self._last_pca_drawn: dict | None = None  # 最近一次绘制的 pca（内容未变不重建，防闪烁）
         self._origin_marker: Any | None = None
         self._pick_callback: Callable[[str, str | None], None] | None = None  # 拾取回调（source, block）
+        self.thickness_pick = None
 
         layout = QVBoxLayout(self)
         self._frame_timer = QTimer(self)
@@ -566,6 +568,9 @@ class ViewportWidget(QWidget):
         self._click_generation += 1
 
     def _pick_on_release(self, position: tuple[int, int], renderer: Any) -> None:
+        thickness_pick = getattr(self, "thickness_pick", None)
+        if thickness_pick is not None and thickness_pick(position, renderer):
+            return
         if not self._release_picking or self._pick_callback is None:
             return
         generation = self._click_generation
@@ -1117,11 +1122,15 @@ class ViewportWidget(QWidget):
             if plotter is not None:
                 self.render()  # 保留松手时最终预览，同时走 Qt 帧合并队列
             if np.allclose(m, drag.m0, atol=1e-9):
+                self.model_drag_changed.emit(False)
                 return True  # 未移动（仅点击）：不落地
             if callback is not None:
                 callback([float(v) for v in m.ravel()])  # 行主序 16 元素
+            else:
+                self.model_drag_changed.emit(False)
             return True
         except Exception:  # noqa: BLE001 — 矩阵状态异常
+            self.model_drag_changed.emit(False)
             return True
 
     def _pick_gizmo_part(self, x: int, y: int) -> tuple | None:
@@ -1229,6 +1238,7 @@ class ViewportWidget(QWidget):
         # 拖拽中的手柄高亮（SW：活动手柄变黄）
         self._set_gizmo_color(handle_actor, (1.0, 0.85, 0.1))
         self._hover_actor = None
+        self.model_drag_changed.emit(True)
 
     def _update_hover(self, x: int, y: int) -> bool:
         """悬停高亮（SW 习惯：手柄悬停变黄）。高亮状态变化时返回 True（已渲染）。"""
@@ -1294,6 +1304,7 @@ class ViewportWidget(QWidget):
                     self._drag_feedback_callback("已取消拖拽（位姿未改变）")
             except Exception:  # noqa: BLE001 — 渲染状态异常
                 pass
+        self.model_drag_changed.emit(False)
         return True
 
     def _screen_drag_angle(self, drag: GizmoDragSession, x: int, y: int) -> float:

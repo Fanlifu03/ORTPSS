@@ -36,6 +36,7 @@ from core.contracts.ui_messages import (
 from core.contracts.model_messages import (
     ModelDisplayIdentity, ModelDisplayNotice, ModelUpdated, PcaUpdated, SurfaceProjectionUpdated,
 )
+from core.contracts.thickness_messages import ThicknessResult
 
 from .task_registry import TaskSpec, build_task_specs
 from .execution.network_hardware_comm import NetworkHardwareComm
@@ -44,6 +45,7 @@ from .execution.one_shot_compute.model_transform_module import ModelTransformMod
 from .execution.one_shot_compute.model_content_history import ModelContentHistory, ModelPressureError, ModelRetentionError
 from .execution.one_shot_compute.model_memory_budget import sample_windows_memory
 from .execution.one_shot_compute.stl_import_module import StlImportModule, block_name_for
+from .execution.one_shot_compute.thickness_session import ThicknessSession
 from .execution.pose_operation_receipts import PoseOperationReceipts
 from .execution.simulation_step import SimulationStep
 from .execution.thread_processor import ThreadProcessor
@@ -145,6 +147,7 @@ class ServiceManager:
         self._model_content = ModelContentHistory(
             dyn_mgr, self._model_transform._pose_history, memory_sampler=memory_sampler or sample_windows_memory,
         ) if dyn_mgr is not None else None
+        self._thickness = ThicknessSession(dyn_mgr, self._model_content) if dyn_mgr is not None else None
 
         # 任务登记与协作式取消
         self._tasks: dict[str, dict[str, Any]] = {}
@@ -1050,6 +1053,57 @@ class ServiceManager:
         return self._computation.run_oneshot(
             self._requester, task_id, project, on_progress=self._report_long_task_progress,
         )
+
+    def _handle_thickness_control(self, _task_id, *, session, token=None, close=False):
+        if self._thickness is not None and isinstance(session, str):
+            self._thickness.discard(session, token=token, close=close is True)
+
+    def _handle_thickness(self, task_id, *, operation, session, block_name, workpiece_frame_id,
+                          mesh_revision, payload):
+        runtime = self._thickness
+        if (runtime is None or not isinstance(session, str) or not session or len(session) > 80
+                or type(mesh_revision) is not int or mesh_revision < 1):
+            raise ValueError("没有有效的膜厚工件。")
+        manager = runtime.manager
+        block = manager.get_block(block_name)
+        if block is None:
+            raise ValueError("目标工件已释放。")
+
+        def check_cancelled():
+            if self.is_cancelled(task_id):
+                raise CancelledError()
+
+        def run():
+            check_cancelled()
+            if not self._thread_processor.has_permit(self._requester):
+                raise PermissionError("当前任务没有工件读取许可。")
+            with manager.guard_block_version(block_name, block, mesh_revision) as current:
+                if not current or block.get("workpiece_frame_id") != workpiece_frame_id:
+                    raise ValueError("工件版本已变更，请重新选择。")
+                _, model = block.snapshot(("mesh", "source"))
+                mesh = model["mesh"]
+                if mesh is None:
+                    raise ValueError("工件缺少三角网格。")
+                target = runtime.target(session, block, block_name, workpiece_frame_id, mesh_revision, mesh)
+
+            try:
+                value = runtime.build(operation, payload, target, mesh, model["source"] or block_name,
+                                      check_cancelled)
+            except InterruptedError:
+                raise CancelledError() from None
+            try:
+                self._begin_commit(task_id)
+                with manager.guard_block_version(block_name, block, mesh_revision) as current:
+                    if not current or block.get("workpiece_frame_id") != workpiece_frame_id:
+                        raise ValueError("工件版本已变更，请重新选择。")
+                    runtime.publish(operation, value, target)
+            except BaseException:
+                runtime.release_unpublished(operation, value)
+                raise
+            self._display.dispatch_result(ThicknessResult(task_id, operation, target, value))
+
+        return self._computation.run_oneshot(self._requester, task_id, run,
+                                             on_progress=self._report_long_task_progress)
 
     def _handle_config_apply(self, task_id: str, config: dict) -> None:
         """Record an isolated submitted configuration snapshot.

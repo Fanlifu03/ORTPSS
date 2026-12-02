@@ -177,15 +177,20 @@ def _register_workbench_handlers(biz: BusinessScheduler, mode: str) -> None:
     from business.modules.ui_operations import workbench_operations
     from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
     from core.contracts.ui_messages import POSE_WORKBENCH_ACTIONS
+    from core.contracts.thickness_messages import THICKNESS_ACTIONS, thickness_enabled
     from interaction.gui.actions import ACTION_SPECS
 
     unsupported = [spec.action_id for spec in ACTION_SPECS if spec.route == "business"]
     unsupported.extend(POSE_WORKBENCH_ACTIONS)
     unsupported.extend(("model.transform", MODEL_DISPLAY_CONTROL))
     legacy = [spec.action_id for spec in ACTION_SPECS if spec.route == "legacy"]
+    connected = workbench_operations(biz) if mode == "normal" else None
+    if connected and not thickness_enabled():
+        for action in THICKNESS_ACTIONS:
+            connected.pop(action, None)
     register_ui_handlers(
         biz, unsupported, legacy, mode=mode,
-        connected_handlers=workbench_operations(biz) if mode == "normal" else None,
+        connected_handlers=connected,
     )
 
 

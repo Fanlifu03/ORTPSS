@@ -531,6 +531,9 @@ class WorkbenchController(QObject):
         frames.update(receipt.get("invalidated_frames", ()))
         if frame := receipt.get("workpiece_frame_id"):
             frames.add(frame)
+        if thickness := getattr(self._window, "_thickness", None):
+            for frame in frames:
+                thickness.forget(block, frame)
         self._discard_saved_frames(block, frames)
         if isinstance(revision := receipt.get("resource_revision"), int):
             self._resource_revision = max(self._resource_revision, revision)

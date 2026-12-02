@@ -8,6 +8,7 @@ from pathlib import Path
 from sys import getsizeof
 from threading import RLock
 from time import perf_counter_ns
+from weakref import finalize
 
 from core.contracts.model_messages import MODEL_DISPLAY_PROTOCOL
 from .model_display_reservations import ModelDisplayReservations
@@ -57,6 +58,21 @@ class ImportPublication:
     uncommitted: bool = False
 
 
+class AuxiliaryMemory:
+    """The reservation follows the last owner of the tracked data."""
+
+    def __init__(self, history, token):
+        self._history = history
+        self._token = token
+        self._release = finalize(self, history.release_auxiliary_memory, token)
+
+    def resize(self, size):
+        self._history.resize_auxiliary_memory(self._token, size)
+
+    def close(self):
+        self._release()
+
+
 class ModelContentHistory:
     DATA_PATHS = ("source", "pca", "mesh", "workpiece_frame_id")
 
@@ -72,6 +88,7 @@ class ModelContentHistory:
         self._last_budget = None
         self._display_sessions = set()
         self._display = ModelDisplayReservations(manager)
+        self._auxiliary_memory = {}
 
     def _budget(self, used, required, size, *, display_only=False):
         try:
@@ -82,7 +99,8 @@ class ModelContentHistory:
             sample = MemorySample(sampled_at=datetime.now(timezone.utc).isoformat(), reason=str(exc))
         decision = evaluate_budget(
             sample, retained_bytes=used, added_bytes=required, retained_items=len(self._operations),
-            max_items=self.max_items, max_bytes=self.max_bytes, pending_bytes=self._display.pending_bytes,
+            max_items=self.max_items, max_bytes=self.max_bytes,
+            pending_bytes=self._display.pending_bytes + sum(self._auxiliary_memory.values()),
             display_bytes=size, display_only=display_only, last_full_sample=self._last_full_sample,
         )
         if sample.complete:
@@ -90,6 +108,24 @@ class ModelContentHistory:
         decision.details["decision_ns"] = perf_counter_ns()
         self._last_budget = decision.details
         return decision
+
+    def reserve_auxiliary_memory(self, size):
+        token = object()
+        self.resize_auxiliary_memory(token, size)
+        return AuxiliaryMemory(self, token)
+
+    def resize_auxiliary_memory(self, token, size):
+        with self._lock:
+            additional = size - self._auxiliary_memory.get(token, 0)
+            if additional > 0:
+                decision = self._budget(sum(self._sizes().values()), 0, additional, display_only=True)
+                if not decision.pressure_ok:
+                    raise ModelPressureError(decision.details)
+            self._auxiliary_memory[token] = size
+
+    def release_auxiliary_memory(self, token):
+        with self._lock:
+            self._auxiliary_memory.pop(token, None)
 
     def _admit_display(self, mesh):
         size = display_size(mesh)

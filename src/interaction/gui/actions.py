@@ -14,7 +14,7 @@ class ActionSpec:
     action_id: str
     text: str
     route: str = "business"  # business, legacy, or local
-    menu: str = "工程"
+    menu: str | None = "工程"  # None keeps the command off the GUI.
 
 
 _ROWS = [
@@ -30,7 +30,7 @@ _ROWS = [
     ("编辑", POSE_REDO_ACTION, "重做选中模型位姿", "business"),
     ("导入", "import.workpiece", "导入 STL…", "business"),
     ("导入", "import.thickness", "导入厚度数据…", "business"),
-    ("导入", DEFECT_IMPORT_ACTION, "导入缺陷数据…", "business"),
+    (None, DEFECT_IMPORT_ACTION, "导入缺陷数据…", "business"),
     ("导入", DEFECT_PROJECT_ACTION, "缺陷贴面…", "business"),
     ("导入", "import.respray_image", "导入补喷图像…", "business"),
     ("判定", "region.evaluate_micropore", "微孔判定…", "business"),
@@ -64,6 +64,8 @@ _ROWS = [
     ("视图", "view.properties", "属性", "local"),
     ("视图", "view.path_table", "路径点表", "local"),
     ("视图", "view.tasks", "任务", "local"),
+    ("视图", "view.thickness", "膜厚测量", "local"),
+    ("视图", "thickness.generate", "生成膜厚云图…", "business"),
     ("视图", "view.logs", "日志", "local"),
     ("视图", "view.reset_layout", "恢复默认布局", "local"),
     ("视图", "view.resource_monitor", "资源监控", "local"),
@@ -116,7 +118,10 @@ _SHORTCUTS = {
 class ActionRegistry:
     def __init__(self, window: Any, existing_actions: dict[str, QAction] | None = None, *, include_preview: bool = True):
         self.actions: dict[str, QAction] = {}
-        self.specs = tuple(spec for spec in ACTION_SPECS if include_preview or spec.menu != "预览")
+        self.specs = tuple(
+            spec for spec in ACTION_SPECS
+            if spec.menu is not None and (include_preview or spec.menu != "预览")
+        )
         existing_actions = existing_actions or {}
         for spec in self.specs:
             action = existing_actions.get(spec.action_id)

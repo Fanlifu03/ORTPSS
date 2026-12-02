@@ -3,6 +3,7 @@
 from dataclasses import replace
 
 from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
+from core.contracts.thickness_messages import THICKNESS_GENERATE, THICKNESS_IMPORT
 from core.contracts.ui_messages import (
     DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS,
     POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_SESSION_CLOSE,
@@ -214,6 +215,36 @@ def workbench_operations(biz):
                 "已提交缺陷贴面任务。" if accepted else "工件正在使用，暂时无法提交贴面任务。")
         return bool(accepted)
 
+    def thickness_action(signal):
+        reply = _reply_envelope(signal)
+        if reply is None:
+            return False
+        payload = _payload(signal)
+        operation = payload.get("operation")
+        session = _target(signal, "session")
+        if reply.action_id == THICKNESS_IMPORT and operation in {"discard", "close"} and session:
+            accepted = biz.service_scheduler.send_signal(
+                reply.request_id, "thickness_control", session=session, token=payload.get("token"),
+                close=operation == "close",
+            )
+            publish(reply, "succeeded" if accepted else "rejected", "")
+            return bool(accepted)
+        block = _target(signal, "block")
+        frame = _target(signal, "workpiece_frame_id")
+        revision = payload.get("mesh_revision")
+        expected = {"preview", "confirm"} if reply.action_id == THICKNESS_IMPORT else {"generate", "inspect"}
+        if not all((block, frame, session)) or type(revision) is not int or operation not in expected:
+            publish(reply, "rejected", "请选择有效的工件并核对膜厚输入。")
+            return False
+        kind = "thickness_generate" if reply.action_id == THICKNESS_GENERATE else "thickness_import"
+        accepted = biz.service_scheduler.send_signal(
+            reply.request_id, kind, operation=operation, session=session, block_name=block,
+            workpiece_frame_id=frame, mesh_revision=revision, payload=payload,
+            request_context=_request_context(signal, reply),
+        )
+        publish(reply, "accepted" if accepted else "rejected", "" if accepted else "工件正在使用，请稍后重试。")
+        return bool(accepted)
+
     return {
         TASK_CANCEL_ACTION: cancel,
         RESOURCE_RELEASE_ACTION: release,
@@ -225,6 +256,8 @@ def workbench_operations(biz):
         "model.transform": model_action,
         DEFECT_IMPORT_ACTION: defect_action,
         DEFECT_PROJECT_ACTION: defect_action,
+        THICKNESS_IMPORT: thickness_action,
+        THICKNESS_GENERATE: thickness_action,
     }
 
 

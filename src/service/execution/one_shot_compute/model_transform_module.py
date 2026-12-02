@@ -23,6 +23,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.contracts.model_messages import ModelUpdated
+from core.contracts.workpiece_geometry import geometry_for, set_geometry
 from core.contracts.ui_messages import POSE_UNDO_ACTION
 from .pose_history import PoseHistoryStore
 
@@ -218,8 +219,13 @@ class ModelTransformModule:
                 return mesh
             inverse = self._reversible_inverse(transform)
         old_mesh = mesh
+        previous_geometry = geometry_for(old_mesh)
         mesh = mesh.copy()
         mesh.apply_transform(transform)
+        current_geometry = previous_geometry.transformed(transform) if previous_geometry is not None else None
+        if history_action and hasattr(step, "workpiece_geometry"):
+            current_geometry = step.workpiece_geometry[0 if undoing else 1]
+        set_geometry(mesh, current_geometry)
         if not history_action:
             pca = compute_pca(mesh)
         else:
@@ -234,6 +240,7 @@ class ModelTransformModule:
         )
         if prepared_record is not None:
             prepared_record.pose_operation_id = pose_operation_id or uuid4().hex
+            prepared_record.workpiece_geometry = previous_geometry, current_geometry
         if begin_commit is not None:
             begin_commit()
         with self._pose_history.commit_guard(block):
@@ -294,6 +301,7 @@ class ModelTransformModule:
                     "forward": transform,
                     "old_pca": deepcopy(old_pca),
                     "new_pca": deepcopy(pca),
+                    "workpiece_geometry": (geometry_for(old_mesh), geometry_for(mesh)),
                 })
             else:
                 reason = "snapshot_budget_exceeded"
@@ -344,6 +352,8 @@ class ModelTransformModule:
         else:
             mesh = mesh.copy()
             mesh.apply_transform(operation["inverse"] if undoing else operation["forward"])
+            if "workpiece_geometry" in operation:
+                set_geometry(mesh, operation["workpiece_geometry"][0 if undoing else 1])
             pca = deepcopy(operation["old_pca"] if undoing else operation["new_pca"])
         if begin_commit is not None:
             begin_commit()

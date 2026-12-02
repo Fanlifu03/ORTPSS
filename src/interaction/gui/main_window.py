@@ -26,8 +26,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.contracts.ui_messages import CommandReply, DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
+from core.contracts.ui_messages import CommandReply, DEFECT_PROJECT_ACTION, POSE_HISTORY_ACTIONS, TaskEvent
 from core.contracts.model_messages import MODEL_DISPLAY_CONTROL, ModelDisplayNotice, ModelUpdated, PcaUpdated
+from core.contracts.thickness_messages import THICKNESS_GENERATE, THICKNESS_IMPORT, thickness_enabled
 
 from .actions import MENU_OBJECT_NAMES, build_action_registry
 from .file_import_dialog import FileImportDialog
@@ -38,6 +39,8 @@ from .resource_monitor_panel import ResourceMonitorPanel
 from .viewport_widget import ViewportWidget
 from .workbench_controller import WorkbenchController
 from .workbench_model_display import WorkbenchModelDisplay
+from .thickness_panel import ThicknessPanel
+from .workbench_thickness import WorkbenchThickness
 
 # .ui 文件位置（与模块同目录）
 _UI_PATH = Path(__file__).resolve().parent / "main_window.ui"
@@ -250,6 +253,16 @@ class MainWindow(QMainWindow):
         )
         self._model_display = WorkbenchModelDisplay(self, self._controller, self._viewport)
         self._action_registry = build_action_registry(self, include_preview=self._mode == "preview")
+        self._thickness = None
+        if self._mode == "normal" and thickness_enabled():
+            thickness_panel = ThicknessPanel(self)
+            dock = self._dock("膜厚测量", "thicknessDock", thickness_panel, area.BottomDockWidgetArea)
+            self.tabifyDockWidget(path_dock, dock)
+            dock.hide()
+            self._workbench_docks["view.thickness"] = dock
+            self._thickness = WorkbenchThickness(self, self._controller, self._viewport, thickness_panel, dock)
+            self._controller.availability_changed.connect(self._thickness.sync)
+            self._thickness.sync()
         self._connect_workbench_actions()
         self._history_shortcuts = []
         if self._mode == "normal":
@@ -299,6 +312,10 @@ class MainWindow(QMainWindow):
         for spec in self._action_registry.specs:
             action_id = spec.action_id
             action = self._action_registry.actions[action_id]
+            if action_id in {THICKNESS_IMPORT, THICKNESS_GENERATE, "view.thickness"} and self._thickness is None:
+                action.setEnabled(False)
+                action.setVisible(False)
+                continue
             if action_id in {"import.workpiece", "view.resource_monitor", "view.pca_ball", "view.edit_pca"}:
                 if self._mode == "preview":
                     action.setEnabled(False)
@@ -306,6 +323,10 @@ class MainWindow(QMainWindow):
                 continue
             if action_id == "preview.data_directory":
                 action.triggered.connect(lambda _checked=False: self.preview_data_directory_requested.emit())
+            elif action_id == THICKNESS_IMPORT:
+                action.triggered.connect(self._thickness.open_import)
+            elif action_id == THICKNESS_GENERATE:
+                action.triggered.connect(self._thickness.open_generate)
             elif action_id == "preview.close":
                 action.triggered.connect(self.close)
             elif action_id in self._workbench_docks:
@@ -343,6 +364,8 @@ class MainWindow(QMainWindow):
         if not self._closing and self.isVisible() and not self._controller.confirm_model_history_close():
             event.ignore()
             return
+        if self._thickness is not None:
+            self._thickness.close()
         self._model_display.close()
         self._controller._undo_session.close()
         with self._display_lock:
@@ -384,8 +407,7 @@ class MainWindow(QMainWindow):
         actions["task.rerun"].setEnabled(self._controller.can_rerun_task())
         actions["resource.release"].setEnabled(self._controller.can_release_resource())
         actions["resource.remove"].setEnabled(self._controller.can_remove_model())
-        for action in (DEFECT_IMPORT_ACTION, DEFECT_PROJECT_ACTION):
-            actions[action].setEnabled(self._controller.projection_available(action))
+        actions[DEFECT_PROJECT_ACTION].setEnabled(self._controller.projection_available(DEFECT_PROJECT_ACTION))
         self._sync_pose_actions()
 
     def _sync_pose_actions(self) -> None:
@@ -422,6 +444,8 @@ class MainWindow(QMainWindow):
                 and self._controller._opacity_gesture is None)
 
     def _remove_released_model(self, block: str, *, retained_version=None) -> None:
+        if self._thickness is not None:
+            self._thickness.remove(block, retain=retained_version is not None)
         self._model_display.discard(block, version=retained_version)
         if retained_version is None:
             self._model_versions.pop(block, None)
@@ -686,6 +710,9 @@ class MainWindow(QMainWindow):
                 self._viewport.restore_committed_transform(block)
                 if block == self._current_block and self._pca_cache is not None and self._pose_dialog is not None:
                     self._pose_dialog.update_pca(self._pca_cache)
+        thickness = getattr(self, "_thickness", None)
+        if thickness is not None and thickness.handle_result(content):
+            return
         if self._closing or self._controller.handle_result(content):
             return
         if self._mode != "normal":
@@ -779,6 +806,8 @@ class MainWindow(QMainWindow):
             raise RuntimeError("视口尚未就绪")
         entity = self._controller.state.entities.get(f"live:{result.block}", {})
         self._viewport.set_model_visible(result.block, entity.get("visible", True))
+        if self._thickness is not None:
+            self._thickness.geometry_ready(result)
         return mesh.n_cells
 
     def _render_committed_model(self, result: ModelUpdated, *, select: bool, fit: bool = False) -> None:

@@ -4,6 +4,7 @@ from functools import partial
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Literal
 from core.contracts.model_messages import MODEL_DISPLAY_CONTROL
+from core.contracts.thickness_messages import THICKNESS_GENERATE, THICKNESS_IMPORT
 from core.contracts.ui_messages import (
     POSE_PLAYBACK_ACTION, POSE_RECEIPT_ACK, POSE_RECEIPT_QUERY, POSE_REDO_ACTION,
     POSE_SESSION_CLOSE, POSE_UNDO_ACTION,
@@ -58,6 +59,9 @@ def build_task_specs(manager: Any, overrides: dict[str, Callable[..., Any]] | No
         "resource_release": TaskSpec(manager._handle_resource_release, execution_mode="direct"),
         "model_transform": TaskSpec(manager._handle_model_transform, "long", "model.transform", "pose", pose_state=True),
         "surface_projection": TaskSpec(manager._handle_surface_projection, "long", "defect.project", clear_params=True),
+        "thickness_import": TaskSpec(manager._handle_thickness, "long", THICKNESS_IMPORT, clear_params=True),
+        "thickness_generate": TaskSpec(manager._handle_thickness, "long", THICKNESS_GENERATE, clear_params=True),
+        "thickness_control": TaskSpec(manager._handle_thickness_control, "direct"),
         POSE_UNDO_ACTION: TaskSpec(partial(manager._handle_model_transform, history_action=POSE_UNDO_ACTION), "long", POSE_UNDO_ACTION, "pose", pose_state=True),
         POSE_REDO_ACTION: TaskSpec(partial(manager._handle_model_transform, history_action=POSE_REDO_ACTION), "long", POSE_REDO_ACTION, "pose", pose_state=True),
         POSE_PLAYBACK_ACTION: TaskSpec(manager._handle_model_transform, "long", POSE_PLAYBACK_ACTION, "pose", pose_state=True),

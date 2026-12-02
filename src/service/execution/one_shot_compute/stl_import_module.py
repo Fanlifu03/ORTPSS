@@ -34,6 +34,7 @@ from time import perf_counter
 from typing import Any
 
 from core.contracts.model_messages import ModelDisplayNotice, ModelUpdated
+from core.contracts.workpiece_geometry import initialize_geometry
 
 
 def block_name_for(path: str) -> str:
@@ -309,6 +310,7 @@ class StlImportModule:
         if block is not target:
             raise RuntimeError("模型内存块已被替换")
         workpiece_frame_id = str(uuid4())
+        initialize_geometry(mesh, workpiece_frame_id)
         model_data = {"source": source, "pca": pca, "mesh": mesh,
                       "workpiece_frame_id": workpiece_frame_id}
         notice = None
