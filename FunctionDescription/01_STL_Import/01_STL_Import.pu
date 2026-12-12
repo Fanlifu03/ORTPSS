@@ -1,0 +1,123 @@
+@startuml STLImportFlow
+' 功能一：STL 文件导入数据流图（与 01_STL_Import.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：包结构 / 配色 / 组件别名与总体架构图一致，
+' 只保留本功能涉及的组件；实线箭头按执行顺序编号 1-19，虚线为辅助关系。
+!theme plain
+
+' ===================== 全局样式（与总体架构图一致） =====================
+title 功能一：STL 文件导入 — 数据流（基于总体架构图简化）
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam nodesep 60
+skinparam ranksep 90
+
+' ===================== 交互层 (Interaction) =====================
+package "交互层 (Interaction)" as pres #FDF3E7 {
+    package "输入 (Input)" as pres_in #FCE4D6 {
+        package "文件 (File)" as pres_file #FDE9D9 {
+            component "文件\nFileHandler" as Pres_File
+        }
+        component "输入交互器\nInputInteractor" as App_Input
+        component "高频节流器\nThrottleCoalescer" as Pres_Throttle
+    }
+
+    package "GUI (PySide6)" as pres_gui #FCE4D6 {
+        component "菜单动作 + 文件对话框\nact_import_stl / FileImportDialog" as GUI_Menu
+        component "主窗口（跨线程渲染桥）\nMainWindow._display_signal" as GUI_Window
+        component "3D 视口\nViewportWidget (pyvistaqt)" as GUI_Viewport
+    }
+
+    package "输出 (Output)" as pres_out #DDEBF7 {
+        component "输出交互器\nOutputInteractor" as App_Output
+        package "显示 (Display)" as pres_disp #D6E4F0
+    }
+}
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+    package "业务调度器\nBusinessScheduler" as App_Scheduler #D7E7F8 {
+        component "获取输入信号\nSignalAcquisition" as Scheduler_In
+        component "模块交互\nModuleInteraction" as Scheduler_Mod
+        component "服务调度器\nServiceScheduler" as Scheduler_Compute
+    }
+    component "成果调度器\nResultScheduler" as App_Result
+}
+
+' ===================== 服务层 (Service) =====================
+package "服务层 (Service)" as svc #FFF2CC {
+    component "服务管理器\nServiceManager" as Core_Compute
+
+    package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
+        component "显示模块\nDisplayModule" as Svc_Display
+    }
+
+    package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
+        package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
+            component "STL 导入模块\nStlImportModule" as Svc_StlImport
+            component "一次性计算\nComputationModule" as Compute_OneShot
+        }
+    }
+
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 核心层 (Core) =====================
+package "核心层 (Core)" as core #E9F7EF {
+    package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
+        package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
+            component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+            component "动态内存块\nDynamicMemoryBlock\n(stl_文件名 块\n每文件独立/多模型共存)" as Compute_DynBlock
+        }
+        component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal
+    }
+}
+
+' ===================== 主流程（按执行顺序编号 1-19） =====================
+' --- 1-3 GUI 线程 ---
+GUI_Menu --> Pres_File : 1. 用户选定路径
+Pres_File --> App_Input : 2. file_open 信号
+App_Input --> Pres_Throttle : 3. 高频事件（合并）
+
+' --- 4-10 ortpss-throttle 节流线程 ---
+Pres_Throttle --> Scheduler_In : 4. 50ms 定时下发
+Scheduler_In --> Scheduler_Mod : 5. 信号分发
+Scheduler_Mod --> Scheduler_Compute : 6. stl_import 转交\n（file_open 处理器）
+Scheduler_Compute --> Core_Compute : 7. 信号（校验调度授权）
+Core_Compute --> Core_Signal : 8. 任务化分配 receive_task
+Core_Signal --> DynMem_Manager : 9. 按文件名建块\n(stl_文件名，每文件独立)
+Core_Compute --> Svc_StlImport : 10. 委托解析
+
+' --- 11-14 ortpss-svc 线程池 ---
+Svc_StlImport --> Compute_OneShot : 11. run_oneshot
+Compute_OneShot --> Core_Thread : 12. 提交导入作业
+Core_Thread --> Compute_DynBlock : 13. 直写 source / pca / mesh（经许可）
+Svc_StlImport --> Svc_Display : 14. display_async\n（提交读取任务，不阻塞作业）
+Svc_Display --> Svc_Read : 取数（独立读取任务）
+Svc_Read --> Core_Thread : 异步读取（经许可）
+
+' --- 15-17 成果回传（ortpss-svc 线程） ---
+Svc_Display --> App_Result : 15. 返回数据
+App_Result --> App_Output : 16. 输出内容
+App_Output --> pres_disp : 17. 显示信号
+
+' --- 18-19 Qt 信号跨线程回 GUI 线程 ---
+pres_disp --> GUI_Window : 18. Qt 信号（跨线程安全）
+GUI_Window --> GUI_Viewport : 19. add_mesh + render
+
+' ===================== 辅助关系（虚线） =====================
+DynMem_Manager ..> Core_Thread : 许可（直写前置校验）
+Core_Signal ..> Core_Compute : 任务状态（allocated）
+
+legend bottom
+  <b>阅读提示</b>
+  1-3 GUI 线程；4-10 ortpss-throttle 节流线程（8-9 同步建块，微秒级）；
+  11-17 ortpss-svc 线程池（解析 / 直写 / 回传）；18-19 经 Qt 信号回到 GUI 线程。
+  各组件日志事件（层外横切）未画出。
+endlegend
+
+@enduml

@@ -1,0 +1,108 @@
+@startuml DisplayFlow
+' 功能三：显示功能（成果取数回传渲染）数据流图（与 03_Display.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：包结构 / 配色 / 组件别名与总体架构图一致，
+' 显示链路编号 D1-D10；虚线为辅助关系（display 信号同步路径 / 许可）。
+!theme plain
+
+' ===================== 全局样式（与总体架构图一致） =====================
+title 功能三：显示功能 — 成果取数回传渲染（基于总体架构图简化）
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam nodesep 60
+skinparam ranksep 90
+
+' ===================== 服务层 (Service) =====================
+package "服务层 (Service)" as svc #FFF2CC {
+    component "服务管理器\nServiceManager\n(_handle_display，信号路径)" as Core_Compute
+
+    package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
+        component "显示模块\nDisplayModule\ndisplay_async / _dispatch" as Svc_Display
+    }
+
+    package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
+        package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
+            component "STL 导入模块\nStlImportModule\n(_import_job 末尾触发)" as Svc_StlImport
+        }
+    }
+
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 核心层 (Core) =====================
+package "核心层 (Core)" as core #E9F7EF {
+    package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
+        package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
+            component "动态内存块\nDynamicMemoryBlock\n(stl_文件名.mesh\n每文件独立/多模型共存)" as Compute_DynBlock
+            component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+        }
+    }
+}
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+    component "成果调度器\nResultScheduler" as App_Result
+}
+
+' ===================== 交互层 (Interaction) =====================
+package "交互层 (Interaction)" as pres #FDF3E7 {
+    package "输出 (Output)" as pres_out #DDEBF7 {
+        component "输出交互器\nOutputInteractor" as App_Output
+        component "显示\nDisplay" as pres_disp
+    }
+    package "GUI (PySide6)" as pres_gui #FCE4D6 {
+        component "主窗口\nMainWindow\n_display_signal / _on_display_gui" as GUI_Window
+        component "3D 视口\nViewportWidget" as GUI_Viewport
+    }
+}
+
+[LoggingService（层外横切）] as LOG
+
+' ===================== 显示链路（D1-D10） =====================
+' --- D1-D3 提交（导入作业 worker 提交，读取任务排队） ---
+Svc_StlImport --> Svc_Display : D1. display_async\n（提交即返回，不阻塞作业）
+Svc_Display --> Svc_Read : D2. read_async
+Svc_Read --> Core_Thread : D3. 提交读取任务（许可校验）
+
+' --- D4-D5 读取任务执行（ortpss-svc worker） ---
+Core_Thread --> Compute_DynBlock : D4. block.get("mesh")
+Compute_DynBlock --> Svc_Display : D5. 回调 _on_data -> _dispatch(mesh)
+
+' --- D6-D8 成果回传（读取 worker 上） ---
+Svc_Display --> App_Result : D6. 返回数据（on_result）
+App_Result --> App_Output : D7. 输出内容
+App_Output --> pres_disp : D8. 显示信号（show）
+
+' --- D9-D10 跨线程渲染（GUI 线程） ---
+pres_disp --> GUI_Window : D9. Qt 信号（跨线程安全）
+GUI_Window --> GUI_Viewport : D10. trimesh 转 PolyData\n+ add_mesh + render
+
+' ===================== 视口-面板联动（虚线，左键拾取模型） =====================
+GUI_Viewport ..> GUI_Window : 视口拾取（mesh picking，左键）
+GUI_Window ..> GUI_Panel : 联动选中对应行（反向选中 -> 视口高亮包围盒）
+
+' ===================== 辅助关系（虚线） =====================
+DynMem_Manager ..> Core_Thread : 许可（读取前置校验）
+Core_Compute ..> Svc_Display : display 信号（同步取数，辅助路径）
+
+' ===================== 日志（横切） =====================
+Svc_Display ..> LOG : display
+App_Result ..> LOG : result_output
+App_Output ..> LOG : output
+pres_disp ..> LOG : display_show
+
+legend bottom
+  <b>阅读提示</b>
+  主路径 D1-D2：导入作业 worker 提交（立即返回）；
+  D3-D5：独立读取任务（ortpss-svc worker，许可校验）；
+  D6-D8：成果回传（读取 worker 上）；
+  D9-D10：Qt 信号跨线程回 GUI 线程渲染。
+  辅助路径：业务层 display 信号同步取数。
+  add_mesh(name="result") 同名替换旧模型。
+endlegend
+
+@enduml

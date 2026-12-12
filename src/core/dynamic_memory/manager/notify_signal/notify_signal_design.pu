@@ -1,0 +1,27 @@
+@startuml NotifySignalDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 分配完成通知 (NotifySignal) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 分配完成通知 =====================
+component "分配完成通知\nNotifySignal" as Notify #D7E7F8
+
+' ===================== 协作对象 =====================
+component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal #E9F7EF
+
+' ===================== 关系 =====================
+Notify --> Core_Signal : 分配完成信号
+
+note bottom of Notify
+  **职责**
+  动态内存分配完成后，
+  向外部动态内存管理器发送分配完成信号
+end note
+
+@enduml

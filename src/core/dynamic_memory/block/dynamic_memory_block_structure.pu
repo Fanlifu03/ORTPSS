@@ -1,0 +1,43 @@
+@startuml DynamicMemoryBlockStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 动态内存块 (DynamicMemoryBlock) — 数据存储结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 动态内存块 =====================
+package "动态内存块 DynamicMemoryBlock" as Block #D7E7F8 {
+
+    component "名称 name\n(字符串)" as Name
+    component "读写锁 lock\n(线程安全保护)" as Lock
+    component "版本号 version\n(每次写入自增)" as Version
+    component "状态 status\n(open / closed)" as Status
+
+    package "数据存储区 data（树状标签结构）" as Data #E8F0FE {
+        component "最大标签（统领）" as Root
+        component "标签 A\n→ 值" as TagA
+        component "子标签 A1\n→ 值" as TagA1
+        component "标签 B\n→ 值" as TagB
+    }
+}
+
+' ===================== 说明 =====================
+note bottom of Data
+  **树状标签结构**
+  与静态内存块一致：
+  一个最大标签统领，标签下可嵌套子标签
+end note
+
+note bottom of Block
+  **动态内存块要点**
+  1. 存储任务数据（可被动态内存管理器与线程处理器读写）
+  2. 每次写入（set / delete / clear）版本号自增
+  3. 版本号作为回滚 / 历史追踪依据
+  4. close 后不可再读写（资源回收）
+end note
+
+@enduml

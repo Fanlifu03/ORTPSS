@@ -1,0 +1,1512 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ORTPSS 接手开发指南</title><style>*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:#f1f5f9;color:#334155;font-family:"Segoe UI","Microsoft YaHei",sans-serif;line-height:1.85}aside{position:fixed;inset:0 auto 0 0;width:260px;background:#0f172a;color:#cbd5e1;padding:28px 22px;overflow:auto}aside strong{display:block;color:white;font-size:22px;letter-spacing:1px}aside p{font-size:12px;color:#94a3b8;margin:8px 0 20px}aside a{display:block;color:#cbd5e1;text-decoration:none;font-size:12px;padding:7px 0;border-bottom:1px solid #1e293b}aside a:hover{color:#67e8f9}main{margin-left:260px;padding:40px;max-width:1500px}article{background:white;border:1px solid #e2e8f0;border-radius:18px;padding:42px 48px;box-shadow:0 8px 32px #0f172a06}h1{color:#0f172a;font-size:34px;line-height:1.35;margin:0 0 24px}h2{font-size:24px;color:#0f172a;border-top:1px solid #e2e8f0;padding-top:30px;margin-top:44px;line-height:1.5}h3{font-size:18px;color:#0f766e;margin-top:28px}a{color:#2563eb;text-underline-offset:3px;overflow-wrap:anywhere}p,li{font-size:15px}table{width:100%;border-collapse:collapse;margin:20px 0;font-size:13px;line-height:1.7;table-layout:auto}th{background:#f8fafc;color:#475569;text-align:left;font-weight:600}th,td{border:1px solid #e2e8f0;padding:10px 12px;vertical-align:top;overflow-wrap:anywhere}tbody tr:nth-child(even){background:#fcfdff}code{font-family:Consolas,monospace;font-size:.9em;background:#eff6ff;color:#1e40af;border-radius:4px;padding:2px 4px;overflow-wrap:anywhere}pre{background:#0f172a;border-radius:12px;padding:18px 22px;overflow:auto;line-height:1.6}pre code{background:none;color:#e2e8f0;padding:0;font-size:13px}blockquote{margin:18px 0;padding:12px 20px;border-left:4px solid #0891b2;background:#ecfeff;border-radius:0 8px 8px 0}blockquote p{font-size:13px;margin:6px 0}svg{width:100%;height:auto;border:1px solid #e2e8f0;border-radius:12px}.component{cursor:default}footer{color:#94a3b8;font-size:12px;margin-top:22px}@media(max-width:1000px){aside{position:static;width:auto}aside nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}main{margin:0;padding:18px}article{padding:24px 20px}h1{font-size:28px}table{font-size:12px}th,td{padding:8px}}@media print{aside{display:none}main{margin:0;padding:0;max-width:none}article{border:0;box-shadow:none;padding:0}h2,h3{break-after:avoid}pre,blockquote{break-inside:avoid}body{background:white}a{color:inherit}thead{display:table-header-group}}</style></head><body><aside><strong>ORTPSS</strong><p>接手开发指南<br>当前代码说明 · 2026-10-09</p><nav><a href="#section-2">1. 先知道这个软件目前是什么</a><a href="#section-4">2. 先认清几个词</a><a href="#section-5">3. 项目地图与启动方式</a><a href="#section-9">4. 四层架构怎么理解</a><a href="#section-12">5. 启动时，组件怎样接起来</a><a href="#section-13">6. 功能一：导入 STL，并显示模型</a><a href="#section-17">7. 功能二：资源监控与选中联动</a><a href="#section-18">8. 功能三：成果显示</a><a href="#section-19">9. 功能四：PCA 三维球与位姿编辑</a><a href="#section-23">10. 数据、授权与线程</a><a href="#section-28">11. 调度接口、任务状态与日志</a><a href="#section-32">12. 新功能怎样嵌入</a><a href="#section-36">13. 接手后的阅读与排查路线</a><a href="#section-40">14. 如何使用旧文档</a><a href="#section-41">15. 关键文件速查</a><a href="#section-42">附录 A. 架构图中的 41 个组件</a><a href="#section-48">附录 B. 服务层 13 种命令</a><a href="#section-49">附录 C. 文档来源与维护</a></nav></aside><main><article><h1 id="section-1">ORTPSS 接手开发指南</h1>
+<blockquote>
+<p>面向第一次接触本项目的开发者。整理日期：2026-10-09。代码位置：<code>D:\ORTPSS\ORTPSS-main</code>。</p>
+<p>本文依据当前本地源码、环境定义以及已有架构模型整理；旧设计文档作为辅助。功能状态来自静态阅读，本次没有启动 GUI、运行测试或测量性能。文中的“已接通”表示能在源码中追踪到完整接线，不代表已经完成运行验收。新功能示例明确标为建议方案。</p>
+</blockquote>
+<h2 id="section-2">1. 先知道这个软件目前是什么</h2>
+<p>ORTPSS 的目标是机器人仿真与规划系统。当前最完整的应用链路集中在几何模型处理：导入 STL 网格，在 3D 视口显示，查看模型数据，利用 PCA 主轴进行可视化和位姿编辑。</p>
+<p>它已经具有分层调度、后台线程、共享数据存储、成果回传和日志基础。周期仿真和通信模块也有实现，但默认仿真步进不执行具体动力学计算，默认通信发送只记录日志。环境中安装了机器人学和碰撞检测相关库，并不意味着机器人运动学、碰撞检测或轨迹规划已经形成可使用的完整功能。</p>
+<p>第一次接手，建议先把“导入一个模型，移动它，观察内存与界面变化”这条流程理解透，再进入仿真、规划等扩展工作。</p>
+<h3 id="section-3">1.1 当前功能状态</h3>
+<table>
+<thead>
+<tr>
+<th>功能</th>
+<th>当前状态</th>
+<th>应如何理解</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>STL 导入</td>
+<td>GUI 链路已接通</td>
+<td>文件菜单选择 STL，后台解析、计算 PCA、存入内存、回传显示</td>
+</tr>
+<tr>
+<td>多模型显示与选中</td>
+<td>GUI 链路已接通</td>
+<td>视口显示多个模型；点击模型和面板选行可以联动，身份命名存在限制</td>
+</tr>
+<tr>
+<td>资源监控</td>
+<td>GUI 链路已接通</td>
+<td>视图菜单打开面板，周期请求动态内存快照</td>
+</tr>
+<tr>
+<td>PCA 三维球</td>
+<td>GUI 链路已接通</td>
+<td>显示选中模型的中心与三条几何主轴</td>
+</tr>
+<tr>
+<td>数值位姿编辑与拖拽</td>
+<td>GUI 链路已接通</td>
+<td>编辑会话中预览；确认或松手后后台修改网格并重算 PCA</td>
+</tr>
+<tr>
+<td>通用计算、内存分配/读/写</td>
+<td>底层接口已有</td>
+<td>可从业务/服务接口调用，通常没有独立 GUI 操作入口</td>
+</tr>
+<tr>
+<td>周期仿真</td>
+<td>执行框架已有</td>
+<td>接收步进函数和时间间隔；默认函数仅配合时间推进，不做具体仿真计算</td>
+</tr>
+<tr>
+<td>网络/硬件通信</td>
+<td>执行框架已有</td>
+<td>可注入发送逻辑与接收回调；没有默认设备协议或连接流程</td>
+</tr>
+<tr>
+<td>配置下发</td>
+<td>底层接口已有</td>
+<td>保存配置字典；没有完整 GUI，参数生效还需要各执行模块消费</td>
+</tr>
+<tr>
+<td>工程保存与加载</td>
+<td>未形成闭环</td>
+<td>保存处理器只记日志，JSON 文件读写类存在但未完成工程数据链路</td>
+</tr>
+<tr>
+<td>历史记录、撤销/重做</td>
+<td>类已实现，未接通</td>
+<td>历史管理器未装配，现有网格写入不会自动形成可撤销历史</td>
+</tr>
+<tr>
+<td>通用按钮类、日志面板</td>
+<td>类已实现，未装配</td>
+<td>当前菜单直接连接主窗口方法；GUI 未创建日志面板</td>
+</tr>
+<tr>
+<td>长任务取消</td>
+<td>接口已有，执行未闭合</td>
+<td>服务层置取消标志，但现有执行作业没有消费该标志</td>
+</tr>
+<tr>
+<td>删除模型/释放资源</td>
+<td>核心接口已有</td>
+<td><code>deallocate()</code> 存在，当前没有完整界面删除和服务信号链</td>
+</tr>
+</tbody>
+</table>
+<p>主要依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py:103</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py:268</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/simulation_step.py">src/service/execution/simulation_step.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/network_hardware_comm.py">src/service/execution/network_hardware_comm.py</a>。</p>
+<h2 id="section-4">2. 先认清几个词</h2>
+<table>
+<thead>
+<tr>
+<th>术语</th>
+<th>在本软件中的含义</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>组件/模块</td>
+<td>负责一类工作的 Python 对象</td>
+<td>文件处理器、STL 导入模块</td>
+</tr>
+<tr>
+<td>信号/命令</td>
+<td>层间传递的普通 Python 字典</td>
+<td><code>kind=&quot;stl_import&quot;</code> 携带文件路径</td>
+</tr>
+<tr>
+<td>Qt 信号</td>
+<td>Qt 的跨对象通知机制；这里承担 GUI 线程桥接</td>
+<td><code>MainWindow._display_signal</code></td>
+</tr>
+<tr>
+<td>task_id</td>
+<td>一次请求或任务的跟踪标识</td>
+<td><code>mtransform_&lt;时间编号&gt;</code></td>
+</tr>
+<tr>
+<td>kind</td>
+<td>命令类别，决定调用哪一个处理函数</td>
+<td><code>resource_monitor</code>、<code>model_transform</code></td>
+</tr>
+<tr>
+<td>内存块/block</td>
+<td>程序中存放任务数据的容器，底层保存 Python 对象</td>
+<td><code>stl_arm</code> 块保存 mesh 和 pca</td>
+</tr>
+<tr>
+<td>标签/path</td>
+<td>内存块中访问数据的键路径；可以使用点分层级</td>
+<td><code>mesh</code>、<code>pca</code>、<code>trajectory.points</code></td>
+</tr>
+<tr>
+<td>mesh</td>
+<td>网格：顶点和面片组成的几何模型</td>
+<td>导入结果是 <code>trimesh.Trimesh</code></td>
+</tr>
+<tr>
+<td>PCA</td>
+<td>主成分分析；当前用于估计网格的几何中心和主轴</td>
+<td><code>center</code>、<code>axes</code>、<code>values</code></td>
+</tr>
+<tr>
+<td>actor</td>
+<td>视口中实际显示的渲染对象</td>
+<td><code>model_stl_arm</code></td>
+</tr>
+<tr>
+<td>callback/sink</td>
+<td>预先登记的函数，结果到达时调用</td>
+<td><code>sink=biz.acquisition.receive</code></td>
+</tr>
+<tr>
+<td>Future</td>
+<td>已提交后台任务的结果句柄</td>
+<td>线程池 <code>submit()</code> 的返回值</td>
+</tr>
+<tr>
+<td>调度授权/内存许可</td>
+<td>程序内部访问规则</td>
+<td><code>allow_send()</code>、<code>has_permit()</code></td>
+</tr>
+</tbody>
+</table>
+<p>“层间信号”与“Qt 信号”是两种机制。字典沿普通函数调用传递，通常仍在调用者线程执行；Qt 渲染桥把显示操作送回 GUI 线程。</p>
+<p>内存块中的“内存”是应用数据存储抽象，不是在 Python 中自行实现操作系统内存管理。“外部动态内存管理器”的“外部”指从动态内存子系统外发起任务分配，不代表网络服务、外部进程或磁盘数据库。</p>
+<h2 id="section-5">3. 项目地图与启动方式</h2>
+<h3 id="section-6">3.1 三个目录分别做什么</h3>
+<table>
+<thead>
+<tr>
+<th>目录</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>D:\ORTPSS\ORTPSS-main</code></td>
+<td>应用源码、原有设计文档、环境定义和测试脚本</td>
+</tr>
+<tr>
+<td><code>D:\ORTPSS\orrtpss-work</code></td>
+<td>架构梳理的模型与代码事实清单，属于辅助材料</td>
+</tr>
+<tr>
+<td><code>D:\ORTPSS\orrtpss-architecture</code></td>
+<td>美化后的 SVG 和交互架构网页，属于辅助材料</td>
+</tr>
+</tbody>
+</table>
+<p>应用从 <code>ORTPSS-main\src\main.py</code> 启动，不依赖架构网页。交互图中的 41 个组件是建模范围，源码还包括 PCA 函数库、仿真定时器和动态内存管理器内部子组件。</p>
+<h3 id="section-7">3.2 源码目录</h3>
+<pre><code class="language-text">ORTPSS-main/
+├─ src/main.py                       启动与组件装配
+├─ src/interaction/                  界面、输入、输出
+│  ├─ gui/                           Qt 窗口、面板、3D 视口、.ui 文件
+│  ├─ input/                         输入命令打包、文件入口、节流
+│  └─ output/                        输出分发、显示桥、JSON 文件工具
+├─ src/business/                     信号分发、配置、成果调度
+├─ src/service/                      服务总入口
+│  ├─ execution/                     后台线程、计算、仿真、通信
+│  │  └─ one_shot_compute/           STL、位姿变换、PCA 公共函数
+│  └─ memory_access/                 内存读取、写入、快照、显示取数
+├─ src/core/                         数据容器、分配、许可与历史机制
+├─ src/logging_service/              通用日志
+├─ conda/robot_sim_env.yml            环境定义
+├─ tests/test_smoke_stl_import.py     无 GUI 的导入冒烟脚本
+├─ FunctionDescription/              四个已有功能的详细设计说明
+└─ OverallArchitecture/              原始总体设计
+</code></pre>
+<h3 id="section-8">3.3 启动命令</h3>
+<p>下面是供你手动执行的命令。本次整理没有创建环境或启动应用。</p>
+<pre><code class="language-powershell">Set-Location 'D:\ORTPSS\ORTPSS-main'
+# 首次使用且环境不存在时执行：
+conda env create -f conda/robot_sim_env.yml
+# 已有环境时从这里开始：
+conda activate robot_sim
+python src/main.py
+</code></pre>
+<p>环境定义指定 Python 3.11。NumPy/SciPy 用于数值运算，trimesh 处理网格，PySide6 构建界面，PyVista/pyvistaqt 渲染 3D。Pinocchio、hpp-fcl、URDF 解析库等是扩展基础，实际功能接线仍需查看源码。完整依赖以 <a href="file:///D:/ORTPSS/ORTPSS-main/conda/robot_sim_env.yml">conda/robot_sim_env.yml</a> 为准。</p>
+<p>启动前会补充当前解释器的 DLL 搜索目录，并用子进程检查 NumPy 线性代数库。启动异常会尝试写入仓库根目录的 <code>crash.log</code>，也会尝试弹出错误对话框。若不能启动，先确认所用 Python 是 <code>robot_sim</code> 环境，再阅读 <code>crash.log</code>。依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py:35</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py:181</a>。</p>
+<h2 id="section-9">4. 四层架构怎么理解</h2>
+<p><svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1450" viewBox="0 0 1600 1450" role="img" aria-label="ORTPSS 系统架构总览" font-family="Segoe UI, Microsoft YaHei, sans-serif">
+<defs><marker id="down" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#64748b" stroke-width="1.5"/></marker><marker id="back" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6" fill="none" stroke="#0d9488" stroke-width="1.5"/></marker></defs>
+<rect width="1600" height="1450" fill="#f8fafc"/>
+<text x="40" y="43" font-size="12" fill="#64748b" font-weight="600" letter-spacing="2">SYSTEM ARCHITECTURE / ORTPSS</text>
+<text x="40" y="88" font-size="32" fill="#0f172a" font-weight="700" >机器人仿真与规划系统</text>
+<text x="40" y="119" font-size="15" fill="#64748b" font-weight="400" >四层职责 · 信号下发 · 成果回传 · 横切日志</text>
+<rect x="1280" y="54" width="280" height="62" rx="12" fill="#ffffff" stroke="#e2e8f0" />
+<text x="1300" y="80" font-size="17" fill="#334155" font-weight="600" >41 个组件 / 69 条关系</text>
+<text x="1300" y="101" font-size="12" fill="#64748b" font-weight="400" >分组总览 · 点击组件查看完整关系</text>
+<rect x="32" y="176" width="1260" height="260" rx="18" fill="#ffffff" stroke="#e2e8f0" />
+<rect x="32" y="176" width="6" height="260" rx="3" fill="#2563eb" stroke="none" />
+<rect x="54" y="194" width="32" height="30" rx="9" fill="#eff6ff" stroke="none" />
+<text x="62" y="215" font-size="12" fill="#2563eb" font-weight="700" >01</text>
+<text x="98" y="216" font-size="21" fill="#0f172a" font-weight="700" >交互层</text>
+<text x="226" y="214" font-size="13" fill="#64748b" font-weight="400" >用户操作、文件输入与 3D 结果展示</text>
+<text x="1258" y="214" font-size="12" fill="#94a3b8" font-weight="500" text-anchor="end">14 组件</text>
+<rect x="54" y="238" width="388" height="180" rx="12" fill="#eff6ff" stroke="none" />
+<text x="70" y="262" font-size="14" fill="#2563eb" font-weight="600" >界面与可视化</text>
+<g class="component" data-node="interaction-main-window" tabindex="0" role="button" aria-label="主窗口 MainWindow"><title>PySide6 QMainWindow；QUiLoader 加载 .ui；_display_signal 跨线程渲染桥；视口容器/资源停靠/PCA 菜单</title>
+<rect x="62" y="268" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="284" font-size="12" fill="#334155" font-weight="500" >主窗口</text>
+<text x="424" y="284" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">MainWindow</text>
+</g>
+<g class="component" data-node="interaction-file-import-dialog" tabindex="0" role="button" aria-label="文件导入对话框 FileImportDialog"><title>封装 QFileDialog；STL/URDF/CSV/工程过滤器；单选/多选</title>
+<rect x="62" y="297" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="313" font-size="12" fill="#334155" font-weight="500" >文件导入对话框</text>
+<text x="424" y="313" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">FileImportDialog</text>
+</g>
+<g class="component" data-node="interaction-viewport" tabindex="0" role="button" aria-label="3D 视口 ViewportWidget"><title>pyvistaqt QtInteractor 实时 OpenGL 渲染；模型注册表；mesh 拾取；包围盒高亮；三维球拖拽手柄（_GizmoStyle）</title>
+<rect x="62" y="326" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="342" font-size="12" fill="#334155" font-weight="500" >3</text>
+<text x="424" y="342" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">D</text>
+</g>
+<g class="component" data-node="interaction-resource-panel" tabindex="0" role="button" aria-label="资源监控面板 ResourceMonitorPanel"><title>右侧停靠面板；QTimer 周期快照请求；三列表格渲染；视口-面板选中联动</title>
+<rect x="62" y="355" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="371" font-size="12" fill="#334155" font-weight="500" >资源监控面板</text>
+<text x="424" y="371" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ResourceMonitorPanel</text>
+</g>
+<g class="component" data-node="interaction-pca-edit-dialog" tabindex="0" role="button" aria-label="PCA 编辑对话框 PcaEditDialog"><title>非模态数值编辑（质心/主轴/缩放）；pca_to_transform 推导 4x4；与三维球拖拽二合一</title>
+<rect x="62" y="384" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="400" font-size="12" fill="#334155" font-weight="500" ></text>
+<text x="424" y="400" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">PCA</text>
+</g>
+<rect x="462" y="238" width="388" height="180" rx="12" fill="#eff6ff" stroke="none" />
+<text x="478" y="262" font-size="14" fill="#2563eb" font-weight="600" >输入与事件</text>
+<g class="component" data-node="interaction-input-interactor" tabindex="0" role="button" aria-label="输入交互器 InputInteractor"><title>汇总按钮/文件/视口输入；低频直通业务层、高频送节流器；sink=biz.acquisition.receive</title>
+<rect x="470" y="268" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="284" font-size="12" fill="#334155" font-weight="500" >输入交互器</text>
+<text x="832" y="284" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">InputInteractor</text>
+</g>
+<g class="component" data-node="interaction-throttle-coalescer" tabindex="0" role="button" aria-label="高频节流器 ThrottleCoalescer"><title>高频同 kind 合并为最新状态；50ms 周期定时下发（ortpss-throttle 守护线程）</title>
+<rect x="470" y="297" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="313" font-size="12" fill="#334155" font-weight="500" >高频节流器</text>
+<text x="832" y="313" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ThrottleCoalescer</text>
+</g>
+<g class="component" data-node="interaction-file-handler" tabindex="0" role="button" aria-label="文件 FileHandler"><title>文件打开/保存统一入口，转发输入交互器；记 file_open/file_save 日志</title>
+<rect x="470" y="326" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="342" font-size="12" fill="#334155" font-weight="500" >文件</text>
+<text x="832" y="342" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">FileHandler</text>
+</g>
+<g class="component" data-node="interaction-viewport-interaction" tabindex="0" role="button" aria-label="视口交互 ViewportInteraction"><title>捕获视口鼠标/键盘；鼠标链路未接线——bind_plotter 仅 trackball + add_key_event(&#x27;q&#x27;)；真实拾取由 ViewportWidget 承担</title>
+<rect x="470" y="355" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="479" cy="367" r="3" fill="#d97706"/>
+<text x="489" y="371" font-size="12" fill="#334155" font-weight="500" >视口交互</text>
+<text x="832" y="371" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ViewportInteraction</text>
+</g>
+<g class="component" data-node="interaction-button" tabindex="0" role="button" aria-label="按钮 Button"><title>已实现但未装配：main.py/GUI 均未实例化；GUI 菜单动作直连 MainWindow（main_window.py:345-347）</title>
+<rect x="470" y="384" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="479" cy="396" r="3" fill="#d97706"/>
+<text x="489" y="400" font-size="12" fill="#334155" font-weight="500" >按钮</text>
+<text x="832" y="400" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">Button</text>
+</g>
+<rect x="870" y="238" width="388" height="180" rx="12" fill="#eff6ff" stroke="none" />
+<text x="886" y="262" font-size="14" fill="#2563eb" font-weight="600" >成果与输出</text>
+<g class="component" data-node="interaction-output-interactor" tabindex="0" role="button" aria-label="输出交互器 OutputInteractor"><title>接收成果内容分发到显示/文件；auto_file=False 文件分发未启用（main.py:144-146）</title>
+<rect x="878" y="268" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="284" font-size="12" fill="#334155" font-weight="500" >输出交互器</text>
+<text x="1240" y="284" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">OutputInteractor</text>
+</g>
+<g class="component" data-node="interaction-display" tabindex="0" role="button" aria-label="显示 Display"><title>成果展示；sink=MainWindow._display_signal.emit（跨线程 Qt 信号）；bind_plotter 未使用</title>
+<rect x="878" y="297" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="313" font-size="12" fill="#334155" font-weight="500" >显示</text>
+<text x="1240" y="313" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">Display</text>
+</g>
+<g class="component" data-node="interaction-file-writer" tabindex="0" role="button" aria-label="文件 FileWriter"><title>成果 JSON 序列化写入/读取；工程持久化信号链未接通（无保存信号进入业务层）</title>
+<rect x="878" y="326" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="887" cy="338" r="3" fill="#d97706"/>
+<text x="897" y="342" font-size="12" fill="#334155" font-weight="500" >文件</text>
+<text x="1240" y="342" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">FileWriter</text>
+</g>
+<g class="component" data-node="interaction-log-panel" tabindex="0" role="button" aria-label="日志面板 LogPanel"><title>已实现但未装配：main.py 未实例化/挂接，add_sink 接线代码就绪（log_panel.py:49-50）；链路断开</title>
+<rect x="878" y="355" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="887" cy="367" r="3" fill="#d97706"/>
+<text x="897" y="371" font-size="12" fill="#334155" font-weight="500" >日志面板</text>
+<text x="1240" y="371" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">LogPanel</text>
+</g>
+<rect x="32" y="488" width="1260" height="208" rx="18" fill="#ffffff" stroke="#e2e8f0" />
+<rect x="32" y="488" width="6" height="208" rx="3" fill="#7c3aed" stroke="none" />
+<rect x="54" y="506" width="32" height="30" rx="9" fill="#f5f3ff" stroke="none" />
+<text x="62" y="527" font-size="12" fill="#7c3aed" font-weight="700" >02</text>
+<text x="98" y="528" font-size="21" fill="#0f172a" font-weight="700" >业务层</text>
+<text x="226" y="526" font-size="13" fill="#64748b" font-weight="400" >信号分发、功能配置与成果调度</text>
+<text x="1258" y="526" font-size="12" fill="#94a3b8" font-weight="500" text-anchor="end">7 组件</text>
+<rect x="54" y="550" width="388" height="128" rx="12" fill="#f5f3ff" stroke="none" />
+<text x="70" y="574" font-size="14" fill="#7c3aed" font-weight="600" >信号调度</text>
+<g class="component" data-node="business-signal-acquisition" tabindex="0" role="button" aria-label="获取输入信号 SignalAcquisition"><title>业务层输入入口：接收交互层低频信号，分发到模块交互；receive_low_frequency 别名</title>
+<rect x="62" y="580" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="596" font-size="12" fill="#334155" font-weight="500" >获取输入信号</text>
+<text x="424" y="596" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">SignalAcquisition</text>
+</g>
+<g class="component" data-node="business-module-interaction" tabindex="0" role="button" aria-label="模块交互 ModuleInteraction"><title>信号分发中心：命中注册 handler，未注册 kind 转发服务调度器；进度/错误回传功能设置UI</title>
+<rect x="62" y="609" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="625" font-size="12" fill="#334155" font-weight="500" >模块交互</text>
+<text x="424" y="625" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ModuleInteraction</text>
+</g>
+<g class="component" data-node="business-service-scheduler" tabindex="0" role="button" aria-label="服务调度器 ServiceScheduler"><title>业务层→服务层桥：send_signal/send_cancel/push_config；接收进度/错误回传</title>
+<rect x="62" y="638" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="654" font-size="12" fill="#334155" font-weight="500" >服务调度器</text>
+<text x="424" y="654" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ServiceScheduler</text>
+</g>
+<rect x="462" y="550" width="388" height="128" rx="12" fill="#f5f3ff" stroke="none" />
+<text x="478" y="574" font-size="14" fill="#7c3aed" font-weight="600" >功能配置</text>
+<g class="component" data-node="business-function-config" tabindex="0" role="button" aria-label="功能设置 FunctionConfig"><title>业务功能配置持有/修改；经模块交互传递信号/取消信号/配置下发</title>
+<rect x="470" y="580" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="596" font-size="12" fill="#334155" font-weight="500" >功能设置</text>
+<text x="832" y="596" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">FunctionConfig</text>
+</g>
+<g class="component" data-node="business-function-config-ui" tabindex="0" role="button" aria-label="功能设置UI FunctionConfigUI"><title>展示激活/进度/失败错误；界面操作修改配置；纯状态容器（dict 快照）无真实 GUI</title>
+<rect x="470" y="609" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="625" font-size="12" fill="#334155" font-weight="500" >功能设置</text>
+<text x="832" y="625" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">UI</text>
+</g>
+<rect x="870" y="550" width="388" height="128" rx="12" fill="#f5f3ff" stroke="none" />
+<text x="886" y="574" font-size="14" fill="#7c3aed" font-weight="600" >装配与成果</text>
+<g class="component" data-node="business-scheduler" tabindex="0" role="button" aria-label="业务调度器 BusinessScheduler"><title>业务层组合根/门面：构造时装配子组件并对接服务层（business_scheduler.py:48-75）；运行期入口 receive_input/on_result 未被直接调用</title>
+<rect x="878" y="580" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="596" font-size="12" fill="#334155" font-weight="500" >业务调度器</text>
+<text x="1240" y="596" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">BusinessScheduler</text>
+</g>
+<g class="component" data-node="business-result-scheduler" tabindex="0" role="button" aria-label="成果调度器 ResultScheduler"><title>成果通路回传出口：接收服务层显示模块数据，输出到交互层输出交互器</title>
+<rect x="878" y="609" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="625" font-size="12" fill="#334155" font-weight="500" >成果调度器</text>
+<text x="1240" y="625" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ResultScheduler</text>
+</g>
+<rect x="32" y="748" width="1260" height="280" rx="18" fill="#ffffff" stroke="#e2e8f0" />
+<rect x="32" y="748" width="6" height="280" rx="3" fill="#0891b2" stroke="none" />
+<rect x="54" y="766" width="32" height="30" rx="9" fill="#ecfeff" stroke="none" />
+<text x="62" y="787" font-size="12" fill="#0891b2" font-weight="700" >03</text>
+<text x="98" y="788" font-size="21" fill="#0f172a" font-weight="700" >服务层</text>
+<text x="226" y="786" font-size="13" fill="#64748b" font-weight="400" >任务执行、线程调度与内存访问</text>
+<text x="1258" y="786" font-size="12" fill="#94a3b8" font-weight="500" text-anchor="end">12 组件</text>
+<rect x="54" y="810" width="388" height="200" rx="12" fill="#ecfeff" stroke="none" />
+<text x="70" y="834" font-size="14" fill="#0891b2" font-weight="600" >执行任务</text>
+<g class="component" data-node="service-computation" tabindex="0" role="button" aria-label="计算模块 ComputationModule"><title>一次性计算：run_oneshot 异步执行，进度 0.0→1.0，异常回传</title>
+<rect x="62" y="840" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="856" font-size="12" fill="#334155" font-weight="500" >计算模块</text>
+<text x="424" y="856" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ComputationModule</text>
+</g>
+<g class="component" data-node="service-stl-import" tabindex="0" role="button" aria-label="STL 导入模块 StlImportModule"><title>trimesh 解析 + PCA 直写动态内存；共享纯函数库 pca_lib（compute_pca/pca_to_transform）</title>
+<rect x="62" y="869" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="885" font-size="12" fill="#334155" font-weight="500" ></text>
+<text x="424" y="885" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">STL</text>
+</g>
+<g class="component" data-node="service-model-transform" tabindex="0" role="button" aria-label="模型位姿模块 ModelTransformModule"><title>单任务读-变-写：apply_transform + 重算 PCA + display_async 重渲染</title>
+<rect x="62" y="898" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="914" font-size="12" fill="#334155" font-weight="500" >模型位姿模块</text>
+<text x="424" y="914" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ModelTransformModule</text>
+</g>
+<g class="component" data-node="service-simulation-step" tabindex="0" role="button" aria-label="周期仿真步进 SimulationStep"><title>周期仿真执行单元；定时触发源 SimulationTimer（ortpss-sim-timer 线程）→ _on_tick；支持手动步进</title>
+<rect x="62" y="927" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="943" font-size="12" fill="#334155" font-weight="500" >周期仿真步进</text>
+<text x="424" y="943" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">SimulationStep</text>
+</g>
+<g class="component" data-node="service-network-comm" tabindex="0" role="button" aria-label="网络/硬件通信模块 NetworkHardwareComm"><title>异步收发外部数据：发送/接收均经线程处理器（默认发送仅记日志）</title>
+<rect x="62" y="956" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="972" font-size="12" fill="#334155" font-weight="500" >网络/硬件通信模块</text>
+<text x="424" y="972" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">NetworkHardwareComm</text>
+</g>
+<rect x="462" y="810" width="388" height="200" rx="12" fill="#ecfeff" stroke="none" />
+<text x="478" y="834" font-size="14" fill="#0891b2" font-weight="600" >内存访问与显示</text>
+<g class="component" data-node="service-memory-read" tabindex="0" role="button" aria-label="内存读取模块 MemoryReadModule"><title>经线程处理器异步读取动态内存块（读取前校验许可）</title>
+<rect x="470" y="840" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="856" font-size="12" fill="#334155" font-weight="500" >内存读取模块</text>
+<text x="832" y="856" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">MemoryReadModule</text>
+</g>
+<g class="component" data-node="service-memory-write" tabindex="0" role="button" aria-label="内存写入模块 MemoryWriteModule"><title>经线程处理器异步写入动态内存块（运行链路无调用者）</title>
+<rect x="470" y="869" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="479" cy="881" r="3" fill="#d97706"/>
+<text x="489" y="885" font-size="12" fill="#334155" font-weight="500" >内存写入模块</text>
+<text x="832" y="885" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">MemoryWriteModule</text>
+</g>
+<g class="component" data-node="service-display-module" tabindex="0" role="button" aria-label="显示模块 DisplayModule"><title>display/display_async 取数 + dispatch_result 推送非读取类成果</title>
+<rect x="470" y="898" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="914" font-size="12" fill="#334155" font-weight="500" >显示模块</text>
+<text x="832" y="914" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">DisplayModule</text>
+</g>
+<g class="component" data-node="service-resource-manager" tabindex="0" role="button" aria-label="资源管理器 ResourceManager（门面）"><title>动态内存监控门面：snapshot 块元数据直读核心层 + 标签值经监控器读取</title>
+<rect x="470" y="927" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="943" font-size="12" fill="#334155" font-weight="500" >资源管理器</text>
+<text x="832" y="943" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ResourceManager</text>
+</g>
+<g class="component" data-node="service-resource-monitor" tabindex="0" role="button" aria-label="监控器 Monitor"><title>标签值经内存读取模块读取（log_event=False 静默防刷屏）</title>
+<rect x="470" y="956" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="972" font-size="12" fill="#334155" font-weight="500" >监控器</text>
+<text x="832" y="972" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">Monitor</text>
+</g>
+<rect x="870" y="810" width="388" height="200" rx="12" fill="#ecfeff" stroke="none" />
+<text x="886" y="834" font-size="14" fill="#0891b2" font-weight="600" >服务入口与线程</text>
+<g class="component" data-node="service-manager" tabindex="0" role="button" aria-label="服务管理器 ServiceManager"><title>服务层总入口：13 种 kind 分发表，调度授权+内存许可双闸门，进度/错误回传</title>
+<rect x="878" y="840" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="856" font-size="12" fill="#334155" font-weight="500" >服务管理器</text>
+<text x="1240" y="856" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ServiceManager</text>
+</g>
+<g class="component" data-node="service-thread-processor" tabindex="0" role="button" aria-label="线程处理器 ThreadProcessor"><title>ThreadPoolExecutor（ortpss-svc 前缀）；submit + 许可代理（申请/校验/回收）</title>
+<rect x="878" y="869" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="885" font-size="12" fill="#334155" font-weight="500" >线程处理器</text>
+<text x="1240" y="885" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ThreadProcessor</text>
+</g>
+<rect x="32" y="1080" width="1260" height="232" rx="18" fill="#ffffff" stroke="#e2e8f0" />
+<rect x="32" y="1080" width="6" height="232" rx="3" fill="#059669" stroke="none" />
+<rect x="54" y="1098" width="32" height="30" rx="9" fill="#ecfdf5" stroke="none" />
+<text x="62" y="1119" font-size="12" fill="#059669" font-weight="700" >04</text>
+<text x="98" y="1120" font-size="21" fill="#0f172a" font-weight="700" >核心层</text>
+<text x="226" y="1118" font-size="13" fill="#64748b" font-weight="400" >统一授权、内存分配与数据存储</text>
+<text x="1258" y="1118" font-size="12" fill="#94a3b8" font-weight="500" text-anchor="end">7 组件</text>
+<rect x="54" y="1142" width="388" height="152" rx="12" fill="#ecfdf5" stroke="none" />
+<text x="70" y="1166" font-size="14" fill="#059669" font-weight="600" >统一管理与任务分配</text>
+<g class="component" data-node="core-memory-manager" tabindex="0" role="button" aria-label="内存管理器 MemoryManager"><title>核心区对外总入口：receive_schedule/allow_send 调度授权；协调静态/动态/外部动态三子管理器</title>
+<rect x="62" y="1172" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="1188" font-size="12" fill="#334155" font-weight="500" >内存管理器</text>
+<text x="424" y="1188" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">MemoryManager</text>
+</g>
+<g class="component" data-node="core-external-dyn-mem-mgr" tabindex="0" role="button" aria-label="外部动态内存管理器 ExternalDynamicMemoryManager"><title>任务化分配：receive_task 登记 + 同步建块 + 收分配完成通知（_on_allocated）</title>
+<rect x="62" y="1201" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="81" y="1217" font-size="12" fill="#334155" font-weight="500" >外部动态内存管理器</text>
+<text x="424" y="1217" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">ExternalDynamicMemoryManager</text>
+</g>
+<rect x="462" y="1142" width="388" height="152" rx="12" fill="#ecfdf5" stroke="none" />
+<text x="478" y="1166" font-size="14" fill="#059669" font-weight="600" >动态内存与历史</text>
+<g class="component" data-node="core-dynamic-memory-mgr" tabindex="0" role="button" aria-label="动态内存管理器 DynamicMemoryManager"><title>组合子组件：Allocator/Deallocator/PermitManager/StaticAccess/ChangeRecorder/NotifySignal</title>
+<rect x="470" y="1172" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="1188" font-size="12" fill="#334155" font-weight="500" >动态内存管理器</text>
+<text x="832" y="1188" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">DynamicMemoryManager</text>
+</g>
+<g class="component" data-node="core-dynamic-memory-block" tabindex="0" role="button" aria-label="动态内存块 DynamicMemoryBlock"><title>任务数据存储单元：树状标签结构，每次写入版本号自增，close 后不可读写</title>
+<rect x="470" y="1201" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="489" y="1217" font-size="12" fill="#334155" font-weight="500" >动态内存块</text>
+<text x="832" y="1217" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">DynamicMemoryBlock</text>
+</g>
+<g class="component" data-node="core-history-manager" tabindex="0" role="button" aria-label="历史管理器 HistoryManager"><title>修改日志 + 撤销/重做栈（已实现但未装配：ChangeRecorder 未注入，链路空转）</title>
+<rect x="470" y="1230" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<circle cx="479" cy="1242" r="3" fill="#d97706"/>
+<text x="489" y="1246" font-size="12" fill="#334155" font-weight="500" >历史管理器</text>
+<text x="832" y="1246" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">HistoryManager</text>
+</g>
+<rect x="870" y="1142" width="388" height="152" rx="12" fill="#ecfdf5" stroke="none" />
+<text x="886" y="1166" font-size="14" fill="#059669" font-weight="600" >静态内存</text>
+<g class="component" data-node="core-static-memory-mgr" tabindex="0" role="button" aria-label="静态内存管理器 StaticMemoryManager"><title>静态块访问同意（直授）+ 读写；运行链路无 read_data/write_data 调用者</title>
+<rect x="878" y="1172" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="1188" font-size="12" fill="#334155" font-weight="500" >静态内存管理器</text>
+<text x="1240" y="1188" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">StaticMemoryManager</text>
+</g>
+<g class="component" data-node="core-static-memory-block" tabindex="0" role="button" aria-label="静态内存块 StaticMemoryBlock"><title>系统级全局共享数据单元：树状标签结构（无版本号/关闭语义）</title>
+<rect x="878" y="1201" width="372" height="27" rx="6" fill="transparent" stroke="none" class="hit"/>
+<text x="897" y="1217" font-size="12" fill="#334155" font-weight="500" >静态内存块</text>
+<text x="1240" y="1217" font-size="10" fill="#64748b" font-weight="400" text-anchor="end">StaticMemoryBlock</text>
+</g>
+<path d="M660 441V479" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#down)"/>
+<text x="678" y="466.0" font-size="12" fill="#64748b" font-weight="400" >输入信号 · 低频直通 / 高频 50 ms 合并</text>
+<path d="M660 701V739" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#down)"/>
+<text x="678" y="726.0" font-size="12" fill="#64748b" font-weight="400" >服务请求 · 任务 / 取消 / 配置</text>
+<path d="M660 1033V1071" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#down)"/>
+<text x="678" y="1058.0" font-size="12" fill="#64748b" font-weight="400" >调度授权 · 内存许可 / 读写 / 分配</text>
+<path d="M1299 890H1316V148H1200" fill="none" stroke="#0d9488" stroke-width="2" marker-end="url(#back)"/>
+<text x="1308" y="720" font-size="12" fill="#0f766e" font-weight="500" transform="rotate(-90 1308 720)">成果 / 进度 / 错误回传</text>
+<rect x="1350" y="176" width="218" height="1136" rx="18" fill="#fffbeb" stroke="#fde68a" />
+<text x="1370" y="212" font-size="21" fill="#92400e" font-weight="700" >横切日志</text>
+<text x="1370" y="236" font-size="11" fill="#b45309" font-weight="600" letter-spacing="1">CROSS-CUTTING</text>
+<rect x="1364" y="266" width="190" height="94" rx="12" fill="#ffffff" stroke="#fde68a" />
+<g class="component" data-node="logging-service" tabindex="0" role="button"><title>层外横切：规范化+级别推断，控制台/文件输出，噪音抑制（throttle_flush），订阅统计</title>
+<text x="1378" y="295" font-size="16" fill="#92400e" font-weight="600" >日志服务</text>
+<text x="1378" y="319" font-size="13" fill="#a16207" font-weight="400" >LoggingService</text>
+<text x="1378" y="342" font-size="12" fill="#78716c" font-weight="400" >四层事件统一汇集</text>
+</g>
+<text x="1374" y="398" font-size="13" fill="#78716c" font-weight="400" >· 事件规范化</text>
+<text x="1374" y="434" font-size="13" fill="#78716c" font-weight="400" >· 日志级别推断</text>
+<text x="1374" y="470" font-size="13" fill="#78716c" font-weight="400" >· 控制台 / 文件输出</text>
+<text x="1374" y="506" font-size="13" fill="#78716c" font-weight="400" >· 高频噪音抑制</text>
+<text x="1374" y="542" font-size="13" fill="#78716c" font-weight="400" >· 订阅与统计</text>
+<path d="M1292 306.0H1350" fill="none" stroke="#d6a756" stroke-width="1.5" stroke-dasharray="4 5"/>
+<path d="M1292 592.0H1350" fill="none" stroke="#d6a756" stroke-width="1.5" stroke-dasharray="4 5"/>
+<path d="M1292 888.0H1350" fill="none" stroke="#d6a756" stroke-width="1.5" stroke-dasharray="4 5"/>
+<path d="M1292 1196.0H1350" fill="none" stroke="#d6a756" stroke-width="1.5" stroke-dasharray="4 5"/>
+<text x="1370" y="1160" font-size="12" fill="#b45309" font-weight="600" >日志面板尚未装配</text>
+<text x="1370" y="1184" font-size="11" fill="#a16207" font-weight="400" >订阅链路状态见组件详情</text>
+<rect x="32" y="1340" width="1536" height="76" rx="14" fill="#ffffff" stroke="#e2e8f0" />
+<circle cx="56" cy="1367" r="4" fill="#d97706"/>
+<text x="68" y="1372" font-size="12" fill="#64748b" font-weight="400" >琥珀色标记：未装配、未接线或运行链路受限；具体状态见组件详情。</text>
+<text x="48" y="1398" font-size="12" fill="#94a3b8" font-weight="400" >图中箭头表示聚合通路；全部组件、接口、调用方向与代码证据保留在交互页面。来源：既有模型 / 2026-09 代码基线。</text>
+</svg></p>
+<p><a href="file:///D:/ORTPSS/orrtpss-architecture/orrtpss.html">打开可搜索、可点击的架构图</a>。图中连线概括通路，全部 69 条建模关系保存在交互页面中。</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>负责回答的问题</th>
+<th>当前代表组件</th>
+<th>新人应注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>交互层</td>
+<td>用户要做什么？怎样展示结果？</td>
+<td>MainWindow、InputInteractor、ViewportWidget</td>
+<td>界面与输入输出适配都属于这一层</td>
+</tr>
+<tr>
+<td>业务层</td>
+<td>请求如何分发？功能步骤怎样组织？</td>
+<td>BusinessScheduler、ModuleInteraction、ResultScheduler</td>
+<td>当前很多工作是转发与接线，领域流程仍较薄</td>
+</tr>
+<tr>
+<td>服务层</td>
+<td>具体操作如何执行？放在哪个线程？</td>
+<td>ServiceManager、StlImportModule、ThreadProcessor</td>
+<td>算法、后台任务和内存访问主要发生在这里</td>
+</tr>
+<tr>
+<td>核心层</td>
+<td>数据放在哪里？怎样授权、分配、读取？</td>
+<td>MemoryManager、DynamicMemoryManager、DynamicMemoryBlock</td>
+<td>当前核心主要是数据与访问机制</td>
+</tr>
+<tr>
+<td>横切日志</td>
+<td>执行过程中发生了什么？</td>
+<td>LoggingService</td>
+<td>贯穿各层，不能当成排在核心层之后的第五道步骤</td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-10">4.1 三条主通路</h3>
+<pre><code class="language-text">请求下发：
+界面 → InputInteractor → SignalAcquisition → ModuleInteraction
+     → ServiceScheduler → ServiceManager → 执行/访问模块 → 数据
+
+成果回传：
+DisplayModule → ResultScheduler → OutputInteractor → Display
+              → Qt 信号 → MainWindow → 视口/面板
+
+进度与错误：
+执行模块 → ServiceManager → ServiceScheduler → ModuleInteraction
+         → FunctionConfigUI（目前主要保存状态，尚无完整可视化界面）
+</code></pre>
+<p>“信号单向传递”可以理解为请求按分层向下分发；成果、进度和错误需要向上返回。回调连接形成反向通知是当前实现的一部分。请求层次与源码依赖也不完全相同：例如业务装配代码会取得服务层的显示模块，注册成果回调。</p>
+<h3 id="section-11">4.2 三个容易混淆的显示组件</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>服务层 <code>DisplayModule</code></td>
+<td>从内存取得待展示数据，或把计算结果送入成果通路</td>
+</tr>
+<tr>
+<td>交互输出层 <code>Display</code></td>
+<td>把收到的内容交给绑定的 sink；当前 sink 是 Qt 信号发射函数</td>
+</tr>
+<tr>
+<td>GUI <code>ViewportWidget</code></td>
+<td>操作渲染对象、相机、拾取、高亮和三维球</td>
+</tr>
+</tbody>
+</table>
+<p>服务层拿到数据，不等于界面已经画出来；最终绘制发生在 GUI 线程。依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/display_module.py">src/service/memory_access/display_module.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/output/display.py">src/interaction/output/display.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:373</a>。</p>
+<h2 id="section-12">5. 启动时，组件怎样接起来</h2>
+<p><code>main()</code> 创建 Qt 应用并检查数值环境，然后调用 <code>build_app_context()</code>。后者返回一个 <code>SimpleNamespace</code>，可以理解为本次应用运行所需组件引用的集合。</p>
+<table>
+<thead>
+<tr>
+<th>顺序</th>
+<th>装配工作</th>
+<th>为什么需要</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>创建 LoggingService</td>
+<td>给上层组件注入统一日志入口</td>
+</tr>
+<tr>
+<td>2</td>
+<td>创建 MemoryManager、静态/动态管理器、ExternalDynamicMemoryManager</td>
+<td>先准备数据和访问机制</td>
+</tr>
+<tr>
+<td>3</td>
+<td>创建 ServiceManager 并 <code>start()</code></td>
+<td>创建执行模块，申请授权和许可，启动线程池</td>
+</tr>
+<tr>
+<td>4</td>
+<td>创建 BusinessScheduler</td>
+<td>装配信号获取、分发、服务桥、成果桥与配置状态</td>
+</tr>
+<tr>
+<td>5</td>
+<td>创建并启动 ThrottleCoalescer</td>
+<td>准备 50 ms 合并下发通道</td>
+</tr>
+<tr>
+<td>6</td>
+<td>创建 InputInteractor、FileHandler、ViewportInteraction</td>
+<td>准备用户输入适配</td>
+</tr>
+<tr>
+<td>7</td>
+<td>创建 FileWriter、Display、OutputInteractor</td>
+<td>准备成果输出</td>
+</tr>
+<tr>
+<td>8</td>
+<td>注册业务 handler</td>
+<td>file_open 转换为 STL 服务请求；file_save/viewport 当前主要记日志</td>
+</tr>
+<tr>
+<td>9</td>
+<td>创建 MainWindow</td>
+<td>加载 .ui、嵌入视口、建立面板、连接菜单和 Qt 显示信号</td>
+</tr>
+</tbody>
+</table>
+<p>退出正常事件循环后，代码依次停止服务和节流器。异常分支主要负责诊断，尚没有覆盖全部部分启动状态的统一清理机制。</p>
+<p>最值得阅读的文件是 <a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py:103</a>。业务内部接线集中在 <a href="file:///D:/ORTPSS/ORTPSS-main/src/business/business_scheduler.py">src/business/business_scheduler.py:38</a>，界面接线集中在 <a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:61</a>。</p>
+<h2 id="section-13">6. 功能一：导入 STL，并显示模型</h2>
+<h3 id="section-14">6.1 用户看到什么</h3>
+<p>在“文件”菜单选择导入 STL；选择文件后，后台解析模型，最终在视口出现网格。不同命名模型可同时存在，渲染后的模型成为当前选中对象。</p>
+<p>状态栏刚显示的“导入成功”来自 <code>open_file()</code> 的返回值，表示输入请求被接收，并不能证明解析、PCA 或绘制已经完成。看到最终渲染、检查内存或查看错误回传，才能判断后续步骤。</p>
+<h3 id="section-15">6.2 完整执行链</h3>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>发生什么</th>
+<th>入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>主窗口打开文件选择对话框</td>
+<td><code>MainWindow._on_import_stl()</code></td>
+</tr>
+<tr>
+<td>2</td>
+<td>FileHandler 调用输入交互器</td>
+<td><code>open_file()</code> → <code>handle_file_open()</code></td>
+</tr>
+<tr>
+<td>3</td>
+<td>生成 file_open 字典，送入节流器</td>
+<td>含 task_id、path、file_type</td>
+</tr>
+<tr>
+<td>4</td>
+<td>节流器下发到业务层</td>
+<td><code>flush()</code> → <code>biz.acquisition.receive()</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td>业务分发命中 main.py 注册的 file_open handler</td>
+<td><code>_on_file_open()</code></td>
+</tr>
+<tr>
+<td>6</td>
+<td>STL 分支转换为 stl_import 服务请求</td>
+<td><code>send_signal(task_id, &quot;stl_import&quot;, path=...)</code></td>
+</tr>
+<tr>
+<td>7</td>
+<td>服务管理器先分配模型块</td>
+<td><code>_handle_stl_import()</code> → <code>external.receive_task()</code></td>
+</tr>
+<tr>
+<td>8</td>
+<td>导入模块把作业提交后台</td>
+<td><code>run()</code> → <code>run_oneshot()</code> → 线程池</td>
+</tr>
+<tr>
+<td>9</td>
+<td>trimesh 解析，PCA 函数计算中心、主轴和方差</td>
+<td><code>_import_job()</code></td>
+</tr>
+<tr>
+<td>10</td>
+<td>检查许可，写入 source、pca、mesh</td>
+<td>动态内存块 <code>set()</code></td>
+</tr>
+<tr>
+<td>11</td>
+<td>异步读回 mesh，送入成果通路</td>
+<td><code>display_async()</code></td>
+</tr>
+<tr>
+<td>12</td>
+<td>GUI 转换为 PolyData，创建/替换 actor 并绘制</td>
+<td><code>_on_display_gui()</code></td>
+</tr>
+</tbody>
+</table>
+<p>关键代码：<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:353</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py:86</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py:303</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/stl_import_module.py">src/service/execution/one_shot_compute/stl_import_module.py:139</a>。</p>
+<h3 id="section-16">6.3 模型身份与已知限制</h3>
+<p>文件 <code>arm.stl</code> 默认得到块名 <code>stl_arm</code>。<code>block_name_for()</code> 取文件名去扩展名后进行字符清理，并没有使用完整路径。同目录或不同目录的同名文件会得到相同块名；清理后重名也可能发生。视口联动还使用包含扩展名的文件名 <code>source</code>。</p>
+<p>因此，当前“多模型共存”以命名不冲突为前提。不要把文件名身份当作稳定的全局唯一 ID。新功能涉及批量模型时，应先明确唯一模型 ID 与块名策略。</p>
+<p>此外，file_open 和 file_save 都被送入按 kind 合并的节流器。同一轮 flush 前两个 file_open 会覆盖，只留下最后一个。批量导入实现应调整为逐条排队或低频直通。</p>
+<p>依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/stl_import_module.py">src/service/execution/one_shot_compute/stl_import_module.py:31</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/input_interactor.py">src/interaction/input/input_interactor.py:75</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/throttle_coalescer.py">src/interaction/input/throttle_coalescer.py:71</a>。</p>
+<h2 id="section-17">7. 功能二：资源监控与选中联动</h2>
+<p>资源监控面板位于主窗口右侧，默认隐藏，由视图菜单打开。它展示文件名、状态和 PCA 参数，刷新间隔可以调整。这里监控的是应用的动态内存块及其内容，不是操作系统的 CPU/RAM 性能仪表。</p>
+<pre><code class="language-text">面板 QTimer
+→ MainWindow._request_resource_snapshot()
+→ InputInteractor.handle_resource_monitor()
+→ 节流器 → 业务默认转发 → ServiceManager
+→ ResourceManager.snapshot()
+→ DisplayModule.dispatch_result(rows)
+→ 成果通路 → GUI → 面板 update_snapshot(rows)
+</code></pre>
+<p>快照中的每一行大致是：</p>
+<pre><code class="language-python">{
+    &quot;block&quot;: &quot;stl_arm&quot;,
+    &quot;version&quot;: 3,
+    &quot;closed&quot;: False,
+    &quot;items&quot;: [(&quot;source&quot;, &quot;arm.stl&quot;), (&quot;pca&quot;, {...}), (&quot;mesh&quot;, mesh)]
+}
+</code></pre>
+<p>块名、版本和关闭状态直接从核心数据结构读取；标签值经 Monitor、MemoryReadModule 和线程池读取。快照不是跨所有标签的一次原子读取，读取过程中数据可能继续变化。它也会等待标签读取完成，模型和标签增多时需要关注刷新成本。</p>
+<p>选中联动发生在 GUI：视口拾取回调与面板选行回调都通知 MainWindow，后者更新选择、包围盒和 PCA 请求。实际模型拾取由 ViewportWidget 实现；通用 ViewportInteraction 的鼠标方法当前没有挂接成完整输入链。</p>
+<p>主要代码：<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/resource_monitor_panel.py">src/interaction/gui/resource_monitor_panel.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:182</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/resource_manager/resource_manager.py">src/service/memory_access/resource_manager/resource_manager.py:115</a>。</p>
+<h2 id="section-18">8. 功能三：成果显示</h2>
+<p>显示是多个功能共用的能力。导入和位姿更新后，服务模块通常调用 <code>display_async(requester, block_name, &quot;mesh&quot;)</code>；单独请求 PCA 时，调用同一接口读取 <code>&quot;pca&quot;</code>。资源快照已经是计算好的数据，直接调用 <code>dispatch_result(rows)</code>。</p>
+<table>
+<thead>
+<tr>
+<th>输出内容</th>
+<th>GUI 如何识别</th>
+<th>最终行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>含 axes、center 的字典</td>
+<td>PCA 数据分支</td>
+<td>更新 PCA 缓存、编辑对话框和三维球</td>
+</tr>
+<tr>
+<td>非空、首项含 block 的字典列表</td>
+<td>资源快照分支</td>
+<td>更新资源监控面板</td>
+</tr>
+<tr>
+<td>trimesh.Trimesh</td>
+<td>网格类型分支</td>
+<td>转成 PyVista PolyData 后渲染</td>
+</tr>
+<tr>
+<td>PyVista DataSet</td>
+<td>网格类型分支</td>
+<td>直接交给视口渲染</td>
+</tr>
+<tr>
+<td>其他内容</td>
+<td>通用兜底分支</td>
+<td>状态栏显示文本</td>
+</tr>
+</tbody>
+</table>
+<p>现有识别依赖对象类型和字段形状，尚没有统一带 task_id、model_id 和结果类型的消息封装。新功能如果返回任意列表或字典，不能假定 GUI 会自动知道怎样显示；应增加明确的结果类型与显示分支。</p>
+<p>另一个边界是空快照：当前 GUI 分支要求列表非空，因此空列表不会进入面板更新分支。若以后实现删除全部模型，应处理面板清空。</p>
+<p>读取回调可能在后台 worker 执行，最终通过 <code>Display.set_sink(MainWindow._display_signal.emit)</code> 回到 GUI。后台任务可以产生数据，Qt 控件和视口 actor 的修改应在 GUI 线程完成。</p>
+<p>依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/display_module.py">src/service/memory_access/display_module.py:62</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:99</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py:373</a>。</p>
+<h2 id="section-19">9. 功能四：PCA 三维球与位姿编辑</h2>
+<h3 id="section-20">9.1 PCA 表示什么</h3>
+<p>当前 <code>compute_pca()</code> 根据网格顶点计算均值中心与协方差，进行特征分解，再按方差从大到小排序。输出为：</p>
+<pre><code class="language-python">{
+    &quot;center&quot;: [cx, cy, cz],
+    &quot;axes&quot;: [[a1x, a1y, a1z], [a2x, a2y, a2z], [a3x, a3y, a3z]],
+    &quot;values&quot;: [v1, v2, v3]
+}
+</code></pre>
+<p>中心是顶点位置的平均值，并未按质量分布计算物理质心。三条主轴描述网格顶点的几何分布，也不自动等同于机器人关节轴。顶点不足或数值失败时可能返回 None。对称形状的主轴方向可能存在不唯一性，不能把每次重算的 PCA 主轴直接当成连续稳定的机器人姿态定义。</p>
+<p>计算公共代码：<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/pca_lib.py">src/service/execution/one_shot_compute/pca_lib.py:17</a>。</p>
+<h3 id="section-21">9.2 怎样操作</h3>
+<ol>
+<li>先导入并选中模型。</li>
+<li>在视图菜单勾选“三维球（PCA）”。</li>
+<li>打开“编辑 PCA”，进入位姿编辑会话。</li>
+<li>可以通过非模态对话框输入数值，也可以拖动视口中的手柄。</li>
+<li>箭头表示沿主轴平移，圆环表示绕主轴旋转，中心球表示平面平移。</li>
+<li>拖动时先在视口预览；松手后通过 model_transform 命令正式更新数据。</li>
+<li>Esc 在拖拽中取消本次预览；编辑会话中已提交的数据修改没有因此自动撤销。</li>
+</ol>
+<h3 id="section-22">9.3 修改落在哪里</h3>
+<pre><code class="language-text">数值对话框/拖拽手柄
+→ MainWindow 生成变换请求
+→ InputInteractor.handle_model_transform()（低频直通）
+→ 业务转发 → ServiceManager → ModelTransformModule
+→ 后台读取 mesh → apply_transform(T) → 重算 PCA
+→ 写入 pca、mesh → display_async() → GUI 重渲染
+</code></pre>
+<p>服务层接收 16 个元素的行主序 4×4 矩阵，检查形状和有限数值。当前实现把变换直接应用到网格顶点，随后重算 PCA；没有建立一套独立于网格的完整场景位姿历史。</p>
+<p>数值对话框通过 <code>pca_to_transform()</code> 根据当前/目标 PCA 推导矩阵。注意 <code>values</code> 是方差，函数中的几何轴缩放由 <code>sqrt(目标方差/当前方差)</code> 推导；对话框内部会先改变方差。修改缩放功能前应阅读这两个函数，避免把方差倍率与几何长度倍率混用。</p>
+<p>依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/pca_edit_dialog.py">src/interaction/gui/pca_edit_dialog.py:115</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/pca_lib.py">src/service/execution/one_shot_compute/pca_lib.py:45</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/model_transform_module.py">src/service/execution/one_shot_compute/model_transform_module.py:115</a>。</p>
+<h2 id="section-23">10. 数据、授权与线程</h2>
+<h3 id="section-24">10.1 三种核心数据管理对象</h3>
+<table>
+<thead>
+<tr>
+<th>对象</th>
+<th>当前职责</th>
+<th>主链路状态</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>StaticMemoryManager</td>
+<td>静态共享数据块、访问同意</td>
+<td>已装配，当前主要 GUI 功能没有使用静态读写</td>
+</tr>
+<tr>
+<td>DynamicMemoryManager</td>
+<td>动态块注册、分配/释放、许可、静态访问与变更通知</td>
+<td>STL、PCA、位姿与监控主链路在使用</td>
+</tr>
+<tr>
+<td>ExternalDynamicMemoryManager</td>
+<td>接收分配任务，调用动态管理器建块，登记分配状态</td>
+<td>导入前分配模型块时使用；建块调用本身是同步的</td>
+</tr>
+</tbody>
+</table>
+<p>MemoryManager 是这些管理器的组合入口，也维护服务调度授权。</p>
+<h3 id="section-25">10.2 动态块的版本不等于撤销历史</h3>
+<p>DynamicMemoryBlock 对 <code>set()</code>、<code>get()</code> 等操作加锁，写入使版本号自增，<code>close()</code> 后不能正常读写。STL 作业依次写入 source、pca、mesh，所以一个导入过程可以增加多个版本。</p>
+<p>版本只表示写入次数，不保存每次旧数据，不自动支持回滚，也不是“一个业务操作对应一个版本”。<code>get()</code> 返回对象引用，并不会自动复制网格。</p>
+<p>当前位姿作业在取得 mesh 引用后于块锁外修改它，再分别写入 PCA 和 mesh。因此，单次 get/set 有锁，仍不足以保证整次模型更新的一致性。对同一模型新增并行操作时，需明确按模型串行、复制后提交或事务更新策略。</p>
+<h3 id="section-26">10.3 两道许可检查</h3>
+<p>服务 <code>start()</code> 时先注册调度授权，再申请动态内存许可。接收服务命令前检查 <code>scheduled</code>，执行模块读写前检查 <code>has_permit()</code>。当前主要请求者是固定的 <code>service_manager</code>，这属于程序内部访问规则，不是用户身份鉴权或按模型隔离的安全系统。</p>
+<h3 id="section-27">10.4 线程分工</h3>
+<table>
+<thead>
+<tr>
+<th>线程/机制</th>
+<th>做什么</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Qt GUI 线程</td>
+<td>菜单、面板、视口、渲染回调</td>
+<td>避免在这里做耗时计算或等待后台 Future</td>
+</tr>
+<tr>
+<td>ortpss-throttle</td>
+<td>每 50 ms 下发合并输入</td>
+<td>下游普通回调仍在本线程运行，慢快照会拖延后续下发</td>
+</tr>
+<tr>
+<td>ortpss-svc 线程池</td>
+<td>解析、位姿计算、读写、通信等</td>
+<td>main.py 装配时设置 max_workers=4，任务共享执行资源</td>
+</tr>
+<tr>
+<td>ortpss-sim-timer</td>
+<td>周期提交仿真步进</td>
+<td>调度间隔不等于完成时间；当前没有一步完成后再发下一步的统一门控</td>
+</tr>
+</tbody>
+</table>
+<p>CPU 计算、读写和通信共用池，新增重任务前应评估相互影响。线程池有 4 个 worker 不等于能保证固定仿真周期或实时硬件控制。后台任务中等待同一池的另一个任务，还可能造成资源饥饿；当前导入/位姿显示路径采用异步回传来避免这样的等待。</p>
+<p>依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/block/dynamic_memory_block.py">src/core/dynamic_memory/block/dynamic_memory_block.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/thread_processor.py">src/service/execution/thread_processor.py</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/simulation_step.py">src/service/execution/simulation_step.py:117</a>。</p>
+<h2 id="section-28">11. 调度接口、任务状态与日志</h2>
+<h3 id="section-29">11.1 信号字典到服务参数</h3>
+<pre><code class="language-python"># 示意：交互层生成普通字典
+signal = {
+    &quot;task_id&quot;: &quot;transform_001&quot;,
+    &quot;kind&quot;: &quot;model_transform&quot;,
+    &quot;block_name&quot;: &quot;stl_arm&quot;,
+    &quot;matrix&quot;: [...],  # 必须是 16 个有限数值
+}
+# 业务默认转发会提取 task_id、kind，将其他字段传给服务处理函数
+</code></pre>
+<p><code>ModuleInteraction</code> 先查注册 handler：命中则调用专用函数；没有命中则把参数转发给 ServiceScheduler。<code>file_open</code> 有专用 handler，因为它需要根据文件类型转换服务命令；<code>model_transform</code>、<code>resource_monitor</code> 等通常走默认转发。</p>
+<p><code>receive_signal()</code> 返回 True 主要表示处理函数已调用或异步任务已提交，并不统一表示计算完成；部分处理函数还会通过错误回调报告失败。因此新功能应把“请求接收”和“任务完成”明确区分。</p>
+<h3 id="section-30">11.2 当前任务管理的边界</h3>
+<p>ServiceManager 保存 task_id 对应的 kind、params、status、progress 等字段，能通过 <code>task_status()</code> 查看。异步计算结束时进度可到 1.0，但 <code>_report_progress()</code> 不统一设 status 为 done。不同处理函数的完成状态更新方式并不一致。</p>
+<p>取消接口会加入取消标志、把状态设为 cancelling；本次对当前 src 的检索未找到执行模块调用 <code>is_cancelled()</code>，所以不能把这个接口当成已经实现了任务中断。任务表也没有统一完成回收策略，周期快照使用新 task_id 时会持续产生记录。</p>
+<p>依据：<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py:213</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py:249</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py:474</a>。</p>
+<h3 id="section-31">11.3 从哪里看日志</h3>
+<p>普通启动 <code>build_app_context()</code> 使用 INFO 级别并启用控制台，默认未传入日志文件路径。运行期日志文件需要通过现有 <code>log_file</code> 参数或 <code>LoggingService.set_file()</code> 设置。启动异常的 <code>crash.log</code> 是另一条诊断机制。</p>
+<p>日志服务支持规范化记录、级别过滤、控制台/文件输出、额外 sink、事件订阅、统计和噪音规则。GUI 日志面板虽然有类和 .ui，但当前主窗口没有创建它。</p>
+<p>“没有看到面板”不能说明没有日志；优先查看启动终端。需要排查新功能时记录 task_id、对象 ID、开始、完成和失败，方便跨层关联。</p>
+<h2 id="section-32">12. 新功能怎样嵌入</h2>
+<p>下面以“轨迹规划”为接入示例。它是建议方案，不是当前仓库已有功能。</p>
+<h3 id="section-33">12.1 最小接入流程</h3>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>需要做的工作</th>
+<th>放在哪</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>定义输入、输出、错误、对象身份与完成条件</td>
+<td>先写清用例契约</td>
+</tr>
+<tr>
+<td>2</td>
+<td>增加面板/菜单，收集目标位姿和参数</td>
+<td>交互 GUI</td>
+</tr>
+<tr>
+<td>3</td>
+<td>新增 handle_trajectory_plan，生成唯一 task_id</td>
+<td>InputInteractor；离散请求走低频直通</td>
+</tr>
+<tr>
+<td>4</td>
+<td>如需前置检查和多个步骤，注册业务 handler</td>
+<td>BusinessScheduler/ModuleInteraction；组织复杂流程</td>
+</tr>
+<tr>
+<td>5</td>
+<td>在服务分发表加 trajectory_plan</td>
+<td>ServiceManager._handlers() 与对应薄处理函数</td>
+</tr>
+<tr>
+<td>6</td>
+<td>新增 TrajectoryPlanningModule，执行算法</td>
+<td>service/execution；复用计算模块或线程处理器</td>
+</tr>
+<tr>
+<td>7</td>
+<td>从稳定输入快照计算，结果写入现有动态块</td>
+<td>复用存储机制；确定模型串行或一致提交策略</td>
+</tr>
+<tr>
+<td>8</td>
+<td>经 dispatch_result 返回明确类型的结果</td>
+<td>成果回传链</td>
+</tr>
+<tr>
+<td>9</td>
+<td>GUI 增加结果分支，绘制轨迹和状态</td>
+<td>MainWindow/ViewportWidget；只在 GUI 线程修改视图</td>
+</tr>
+<tr>
+<td>10</td>
+<td>补完成、失败、取消、清理和日志</td>
+<td>任务生命周期贯穿执行流程</td>
+</tr>
+</tbody>
+</table>
+<p>如果命令参数已经适合服务处理函数，简单功能可以复用默认转发。存在“读取场景→检查约束→运行算法→保存结果”等流程时，应增加业务用例处理器。新增数据类型通常可以复用动态块；出现新的生命周期或访问规则时再扩展核心层。</p>
+<h3 id="section-34">12.2 推荐的功能边界</h3>
+<p>算法函数尽量只接收明确输入并返回明确结果；执行模块负责线程、进度、取消与提交；业务处理器负责前提和步骤；界面负责展示。建议逐步用 dataclass 等明确结构描述命令和结果，并给结果带上 task_id 与 model_id，减少依赖任意字典字段判断。</p>
+<p>首次扩展不宜直接复制现有缺陷：文件命令的 kind 覆盖、共享 mesh 的原地并发修改、只置标志的取消、没有终态和清理的任务表，都应按新用例补齐。</p>
+<h3 id="section-35">12.3 功能完成检查表</h3>
+<ul>
+<li>用户入口可到达，并明确区分“已提交”和“已完成”。</li>
+<li>无效参数或缺少模型时有明确错误。</li>
+<li>结果返回对应任务和对象，不会更新错误模型。</li>
+<li>计算不阻塞 GUI，完成/失败路径均能回传。</li>
+<li>同一模型的并发修改有明确策略。</li>
+<li>长任务若提供取消入口，执行算法确实检查取消。</li>
+<li>退出、失败、删除对象时有任务和数据清理策略。</li>
+<li>功能文档写清实际接线、使用方式和限制；按用例验收。</li>
+</ul>
+<h2 id="section-36">13. 接手后的阅读与排查路线</h2>
+<h3 id="section-37">13.1 推荐阅读顺序</h3>
+<ol>
+<li>阅读第 1～4 节，认清现状、名词和分层。</li>
+<li>打开 <code>src/main.py</code>，逐个对照 build_app_context 的对象和接线。</li>
+<li>阅读 MainWindow 的 <code>_on_import_stl()</code>，一路追到 <code>_import_job()</code>。</li>
+<li>阅读 <code>_on_display_gui()</code>，理解 mesh 如何回到界面。</li>
+<li>阅读 InputInteractor 与 ModuleInteraction，理解高频/低频和默认转发。</li>
+<li>阅读 DynamicMemoryBlock，理解标签、共享对象和版本。</li>
+<li>追踪 PCA 编辑，从对话框/拖拽到 ModelTransformModule。</li>
+<li>需要新功能时，再深入业务 handler、任务管理、仿真或通信模块。</li>
+</ol>
+<p>首次手动体验可按“启动→导入命名不同的模型→打开资源监控→切换选中→打开 PCA→拖拽/数值编辑→观察结果”顺序。先关注每步是否有实际完成反馈，再研究细节。</p>
+<h3 id="section-38">13.2 遇到问题先找哪里</h3>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>优先检查</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>程序启动即失败</td>
+<td>Conda 解释器、BLAS 自检、crash.log</td>
+</tr>
+<tr>
+<td>菜单没有触发新功能</td>
+<td>.ui 中 QAction 名称、MainWindow 的连接代码</td>
+</tr>
+<tr>
+<td>请求发出后没有执行</td>
+<td>InputInteractor 的 kind、节流覆盖、业务注册 handler、服务分发表</td>
+</tr>
+<tr>
+<td>导入显示“成功”但没有模型</td>
+<td>后台解析错误、内存块是否有 mesh、异步显示回调、GUI 转换异常</td>
+</tr>
+<tr>
+<td>多个同名模型互相替换</td>
+<td>block_name_for、source 与 actor 命名策略</td>
+</tr>
+<tr>
+<td>面板数据更新慢</td>
+<td>快照标签读取耗时、共享线程池占用、节流线程阻塞</td>
+</tr>
+<tr>
+<td>位姿/三维球更新不一致</td>
+<td>选中对象、PCA 缓存、共享 mesh 修改与分步写入</td>
+</tr>
+<tr>
+<td>点击取消任务仍继续</td>
+<td>执行算法是否消费取消标志</td>
+</tr>
+<tr>
+<td>新结果只出现在状态栏</td>
+<td>_on_display_gui 尚未识别该结果类型</td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-39">13.3 现有测试能说明什么</h3>
+<p>仓库包含 <a href="file:///D:/ORTPSS/ORTPSS-main/tests/test_smoke_stl_import.py">tests/test_smoke_stl_import.py</a>，它绕过 GUI 和交互节流，直接经业务服务调度器发送导入请求，等待动态块出现 mesh。它可以帮助理解服务导入通路，但不能覆盖 GUI、批量输入、位姿并发或任务取消。</p>
+<p>脚本固定读取仓库内 <code>model/mm.stl</code>；本次检查该路径不存在。运行前需准备该样例或修改脚本路径。脚本主要通过 <code>main()</code> 直接执行，不能仅凭“兼容 pytest”的注释就认定 pytest 已执行完整冒烟流程。本文未运行该脚本，也没有据此给出通过结论。</p>
+<h2 id="section-40">14. 如何使用旧文档</h2>
+<p>原有 FunctionDescription 的四个专题可用于阅读详细流程：<a href="file:///D:/ORTPSS/ORTPSS-main/FunctionDescription/01_STL_Import/01_STL_Import.md">FunctionDescription/01_STL_Import/01_STL_Import.md</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/FunctionDescription/02_ResourceManager/02_ResourceManager.md">FunctionDescription/02_ResourceManager/02_ResourceManager.md</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/FunctionDescription/03_Display/03_Display.md">FunctionDescription/03_Display/03_Display.md</a>、<a href="file:///D:/ORTPSS/ORTPSS-main/FunctionDescription/04_PCABall/04_PCABall.md">FunctionDescription/04_PCABall/04_PCABall.md</a>。</p>
+<p>但应以当前装配和调用代码判断实际状态：旧显示文档中同步 display 的描述与当前 <code>_handle_display()</code> 的异步调用不一致；一些核心设计文档仍描述“待实现”的旧目录；通用视口鼠标链、历史记录和工程持久化的设计不等于当前已接通。</p>
+<p>今后每次增加功能，至少同步更新：用户入口、信号 kind 和参数、执行模块、数据结构、结果显示分支、实际状态与限制。架构辅助模型也需要维护，否则交互图仍会反映旧组件和旧调用。</p>
+<h2 id="section-41">15. 关键文件速查</h2>
+<table>
+<thead>
+<tr>
+<th>我想看/改什么</th>
+<th>文件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>启动、依赖装配、业务注册</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/main.py">src/main.py</a></td>
+</tr>
+<tr>
+<td>菜单、选择、成果分发</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">src/interaction/gui/main_window.py</a></td>
+</tr>
+<tr>
+<td>修改窗口和控件布局</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.ui">src/interaction/gui/main_window.ui</a></td>
+</tr>
+<tr>
+<td>视口、拾取、三维球与拖拽</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/viewport_widget.py">src/interaction/gui/viewport_widget.py</a></td>
+</tr>
+<tr>
+<td>用户请求的字典打包</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/input_interactor.py">src/interaction/input/input_interactor.py</a></td>
+</tr>
+<tr>
+<td>高频覆盖与定时下发</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/throttle_coalescer.py">src/interaction/input/throttle_coalescer.py</a></td>
+</tr>
+<tr>
+<td>业务信号注册和默认转发</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/scheduler/module_interaction.py">src/business/scheduler/module_interaction.py</a></td>
+</tr>
+<tr>
+<td>服务 kind 分发表和任务记录</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">src/service/service_manager.py</a></td>
+</tr>
+<tr>
+<td>后台执行器</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/thread_processor.py">src/service/execution/thread_processor.py</a></td>
+</tr>
+<tr>
+<td>STL 解析与块命名</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/stl_import_module.py">src/service/execution/one_shot_compute/stl_import_module.py</a></td>
+</tr>
+<tr>
+<td>PCA 计算与变换推导</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/pca_lib.py">src/service/execution/one_shot_compute/pca_lib.py</a></td>
+</tr>
+<tr>
+<td>模型位姿正式落地</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/model_transform_module.py">src/service/execution/one_shot_compute/model_transform_module.py</a></td>
+</tr>
+<tr>
+<td>显示取数与结果回传</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/display_module.py">src/service/memory_access/display_module.py</a></td>
+</tr>
+<tr>
+<td>动态块 get/set 和版本</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/block/dynamic_memory_block.py">src/core/dynamic_memory/block/dynamic_memory_block.py</a></td>
+</tr>
+<tr>
+<td>分配、释放与访问许可</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/manager/dynamic_memory_manager.py">src/core/dynamic_memory/manager/dynamic_memory_manager.py</a></td>
+</tr>
+<tr>
+<td>日志、订阅与过滤</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/logging_service/logging_service.py">src/logging_service/logging_service.py</a></td>
+</tr>
+</tbody>
+</table>
+<!-- GENERATED_APPENDIX -->
+<h2 id="section-42">附录 A. 架构图中的 41 个组件</h2>
+<p>本清单按已有模型列出全部组件及代码入口，状态说明见正文。它不包含每一个内部辅助类。模型中原始行号用于导航，代码变化后需要更新。</p>
+<h3 id="section-43">交互层</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责与当前状态</th>
+<th>代码入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>主窗口 MainWindow</td>
+<td>PySide6 QMainWindow；QUiLoader 加载 .ui；_display_signal 跨线程渲染桥；视口容器/资源停靠/PCA 菜单</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/main_window.py">main_window.py:55</a></td>
+</tr>
+<tr>
+<td>文件导入对话框 FileImportDialog</td>
+<td>封装 QFileDialog；STL/URDF/CSV/工程过滤器；单选/多选</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/file_import_dialog.py">file_import_dialog.py:30</a></td>
+</tr>
+<tr>
+<td>3D 视口 ViewportWidget</td>
+<td>pyvistaqt QtInteractor 实时 OpenGL 渲染；模型注册表；mesh 拾取；包围盒高亮；三维球拖拽手柄（_GizmoStyle）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/viewport_widget.py">viewport_widget.py:108</a></td>
+</tr>
+<tr>
+<td>资源监控面板 ResourceMonitorPanel</td>
+<td>右侧停靠面板；QTimer 周期快照请求；三列表格渲染；视口-面板选中联动</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/resource_monitor_panel.py">resource_monitor_panel.py:40</a></td>
+</tr>
+<tr>
+<td>PCA 编辑对话框 PcaEditDialog</td>
+<td>非模态数值编辑（质心/主轴/缩放）；pca_to_transform 推导 4x4；与三维球拖拽二合一</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/pca_edit_dialog.py">pca_edit_dialog.py:43</a></td>
+</tr>
+<tr>
+<td>日志面板 LogPanel</td>
+<td>已实现但未装配：main.py 未实例化/挂接，add_sink 接线代码就绪（log_panel.py:49-50）；链路断开</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/gui/log_panel.py">log_panel.py:25</a></td>
+</tr>
+<tr>
+<td>输入交互器 InputInteractor</td>
+<td>汇总按钮/文件/视口输入；低频直通业务层、高频送节流器；sink=biz.acquisition.receive</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/input_interactor.py">input_interactor.py:26</a></td>
+</tr>
+<tr>
+<td>高频节流器 ThrottleCoalescer</td>
+<td>高频同 kind 合并为最新状态；50ms 周期定时下发（ortpss-throttle 守护线程）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/throttle_coalescer.py">throttle_coalescer.py:19</a></td>
+</tr>
+<tr>
+<td>文件 FileHandler</td>
+<td>文件打开/保存统一入口，转发输入交互器；记 file_open/file_save 日志</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/file_handler.py">file_handler.py:15</a></td>
+</tr>
+<tr>
+<td>按钮 Button</td>
+<td>已实现但未装配：main.py/GUI 均未实例化；GUI 菜单动作直连 MainWindow（main_window.py:345-347）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/button.py">button.py:17</a></td>
+</tr>
+<tr>
+<td>视口交互 ViewportInteraction</td>
+<td>捕获视口鼠标/键盘；鼠标链路未接线——bind_plotter 仅 trackball + add_key_event('q')；真实拾取由 ViewportWidget 承担</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/input/viewport_interaction.py">viewport_interaction.py:17</a></td>
+</tr>
+<tr>
+<td>输出交互器 OutputInteractor</td>
+<td>接收成果内容分发到显示/文件；auto_file=False 文件分发未启用（main.py:144-146）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/output/output_interactor.py">output_interactor.py:18</a></td>
+</tr>
+<tr>
+<td>显示 Display</td>
+<td>成果展示；sink=MainWindow._display_signal.emit（跨线程 Qt 信号）；bind_plotter 未使用</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/output/display.py">display.py:17</a></td>
+</tr>
+<tr>
+<td>文件 FileWriter</td>
+<td>成果 JSON 序列化写入/读取；工程持久化信号链未接通（无保存信号进入业务层）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/interaction/output/file_writer.py">file_writer.py:25</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-44">业务层</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责与当前状态</th>
+<th>代码入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>业务调度器 BusinessScheduler</td>
+<td>业务层组合根/门面：构造时装配子组件并对接服务层（business_scheduler.py:48-75）；运行期入口 receive_input/on_result 未被直接调用</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/business_scheduler.py">business_scheduler.py:35</a></td>
+</tr>
+<tr>
+<td>获取输入信号 SignalAcquisition</td>
+<td>业务层输入入口：接收交互层低频信号，分发到模块交互；receive_low_frequency 别名</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/scheduler/signal_acquisition.py">signal_acquisition.py:18</a></td>
+</tr>
+<tr>
+<td>模块交互 ModuleInteraction</td>
+<td>信号分发中心：命中注册 handler，未注册 kind 转发服务调度器；进度/错误回传功能设置UI</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/scheduler/module_interaction.py">module_interaction.py:23</a></td>
+</tr>
+<tr>
+<td>服务调度器 ServiceScheduler</td>
+<td>业务层→服务层桥：send_signal/send_cancel/push_config；接收进度/错误回传</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/scheduler/service_scheduler.py">service_scheduler.py:20</a></td>
+</tr>
+<tr>
+<td>成果调度器 ResultScheduler</td>
+<td>成果通路回传出口：接收服务层显示模块数据，输出到交互层输出交互器</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/scheduler/result_scheduler.py">result_scheduler.py:14</a></td>
+</tr>
+<tr>
+<td>功能设置 FunctionConfig</td>
+<td>业务功能配置持有/修改；经模块交互传递信号/取消信号/配置下发</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/modules/function_config.py">function_config.py:19</a></td>
+</tr>
+<tr>
+<td>功能设置UI FunctionConfigUI</td>
+<td>展示激活/进度/失败错误；界面操作修改配置；纯状态容器（dict 快照）无真实 GUI</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/business/modules/function_config_ui.py">function_config_ui.py:18</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-45">服务层</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责与当前状态</th>
+<th>代码入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>服务管理器 ServiceManager</td>
+<td>服务层总入口：13 种 kind 分发表，调度授权+内存许可双闸门，进度/错误回传</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/service_manager.py">service_manager.py:40</a></td>
+</tr>
+<tr>
+<td>线程处理器 ThreadProcessor</td>
+<td>ThreadPoolExecutor（ortpss-svc 前缀）；submit + 许可代理（申请/校验/回收）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/thread_processor.py">thread_processor.py:20</a></td>
+</tr>
+<tr>
+<td>内存读取模块 MemoryReadModule</td>
+<td>经线程处理器异步读取动态内存块（读取前校验许可）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/memory_read_module.py">memory_read_module.py:18</a></td>
+</tr>
+<tr>
+<td>内存写入模块 MemoryWriteModule</td>
+<td>经线程处理器异步写入动态内存块（运行链路无调用者）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/memory_write_module.py">memory_write_module.py:23</a></td>
+</tr>
+<tr>
+<td>显示模块 DisplayModule</td>
+<td>display/display_async 取数 + dispatch_result 推送非读取类成果</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/display_module.py">display_module.py:18</a></td>
+</tr>
+<tr>
+<td>资源管理器 ResourceManager（门面）</td>
+<td>动态内存监控门面：snapshot 块元数据直读核心层 + 标签值经监控器读取</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/resource_manager/resource_manager.py">resource_manager.py:46</a></td>
+</tr>
+<tr>
+<td>监控器 Monitor</td>
+<td>标签值经内存读取模块读取（log_event=False 静默防刷屏）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/memory_access/resource_manager/monitor.py">monitor.py:18</a></td>
+</tr>
+<tr>
+<td>计算模块 ComputationModule</td>
+<td>一次性计算：run_oneshot 异步执行，进度 0.0→1.0，异常回传</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/computation_module.py">computation_module.py:19</a></td>
+</tr>
+<tr>
+<td>STL 导入模块 StlImportModule</td>
+<td>trimesh 解析 + PCA 直写动态内存；共享纯函数库 pca_lib（compute_pca/pca_to_transform）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/stl_import_module.py">stl_import_module.py:39</a></td>
+</tr>
+<tr>
+<td>模型位姿模块 ModelTransformModule</td>
+<td>单任务读-变-写：apply_transform + 重算 PCA + display_async 重渲染</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/one_shot_compute/model_transform_module.py">model_transform_module.py:23</a></td>
+</tr>
+<tr>
+<td>周期仿真步进 SimulationStep</td>
+<td>周期仿真执行单元；定时触发源 SimulationTimer（ortpss-sim-timer 线程）→ _on_tick；支持手动步进</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/simulation_step.py">simulation_step.py:22</a></td>
+</tr>
+<tr>
+<td>网络/硬件通信模块 NetworkHardwareComm</td>
+<td>异步收发外部数据：发送/接收均经线程处理器（默认发送仅记日志）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/service/execution/network_hardware_comm.py">network_hardware_comm.py:18</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-46">核心层</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责与当前状态</th>
+<th>代码入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>内存管理器 MemoryManager</td>
+<td>核心区对外总入口：receive_schedule/allow_send 调度授权；协调静态/动态/外部动态三子管理器</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/memory_manager/memory_manager.py">memory_manager.py:17</a></td>
+</tr>
+<tr>
+<td>静态内存管理器 StaticMemoryManager</td>
+<td>静态块访问同意（直授）+ 读写；运行链路无 read_data/write_data 调用者</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/static_memory/manager/static_memory_manager.py">static_memory_manager.py:21</a></td>
+</tr>
+<tr>
+<td>静态内存块 StaticMemoryBlock</td>
+<td>系统级全局共享数据单元：树状标签结构（无版本号/关闭语义）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/static_memory/block/static_memory_block.py">static_memory_block.py:58</a></td>
+</tr>
+<tr>
+<td>动态内存管理器 DynamicMemoryManager</td>
+<td>组合子组件：Allocator/Deallocator/PermitManager/StaticAccess/ChangeRecorder/NotifySignal</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/manager/dynamic_memory_manager.py">dynamic_memory_manager.py:24</a></td>
+</tr>
+<tr>
+<td>动态内存块 DynamicMemoryBlock</td>
+<td>任务数据存储单元：树状标签结构，每次写入版本号自增，close 后不可读写</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/block/dynamic_memory_block.py">dynamic_memory_block.py:51</a></td>
+</tr>
+<tr>
+<td>历史管理器 HistoryManager</td>
+<td>修改日志 + 撤销/重做栈（已实现但未装配：ChangeRecorder 未注入，链路空转）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/dynamic_memory/history/history_manager.py">history_manager.py:28</a></td>
+</tr>
+<tr>
+<td>外部动态内存管理器 ExternalDynamicMemoryManager</td>
+<td>任务化分配：receive_task 登记 + 同步建块 + 收分配完成通知（_on_allocated）</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/core/external_dynamic_memory_manager/external_dynamic_memory_manager.py">external_dynamic_memory_manager.py:16</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="section-47">层外横切日志</h3>
+<table>
+<thead>
+<tr>
+<th>组件</th>
+<th>职责与当前状态</th>
+<th>代码入口</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>日志服务 LoggingService</td>
+<td>层外横切：规范化+级别推断，控制台/文件输出，噪音抑制（throttle_flush），订阅统计</td>
+<td><a href="file:///D:/ORTPSS/ORTPSS-main/src/logging_service/logging_service.py">logging_service.py:116</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="section-48">附录 B. 服务层 13 种命令</h2>
+<p>这些是 ServiceManager 的现有 kind，不等同于 13 项已完成的用户功能。参数以当前处理函数签名为准。</p>
+<table>
+<thead>
+<tr>
+<th>kind</th>
+<th>主要参数</th>
+<th>行为与限制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>compute</code></td>
+<td>fn、args、kwargs</td>
+<td>提交一次性计算；返回值尚未统一送入成果显示</td>
+</tr>
+<tr>
+<td><code>stl_import</code></td>
+<td>path、可选 block_name</td>
+<td>分配块、异步解析与显示</td>
+</tr>
+<tr>
+<td><code>simulation_start</code></td>
+<td>可选 interval、step_fn</td>
+<td>启动定时提交；默认步进没有具体仿真计算</td>
+</tr>
+<tr>
+<td><code>simulation_stop</code></td>
+<td>无额外参数</td>
+<td>停止周期触发</td>
+</tr>
+<tr>
+<td><code>simulation_step</code></td>
+<td>无额外参数</td>
+<td>同步执行一次步进</td>
+</tr>
+<tr>
+<td><code>comm_send</code></td>
+<td>data</td>
+<td>发送调用会等待异步任务结果；实际发送函数需注入</td>
+</tr>
+<tr>
+<td><code>allocate</code></td>
+<td>block_name</td>
+<td>登记分配任务并建块</td>
+</tr>
+<tr>
+<td><code>read</code></td>
+<td>block_name、path、可选 default/callback</td>
+<td>异步读取；没有自动采用显示通路</td>
+</tr>
+<tr>
+<td><code>write</code></td>
+<td>block_name、path、value</td>
+<td>写入；当前处理函数调用同步包装</td>
+</tr>
+<tr>
+<td><code>display</code></td>
+<td>block_name、path、可选 default</td>
+<td>异步读回并送入成果显示</td>
+</tr>
+<tr>
+<td><code>resource_monitor</code></td>
+<td>无额外参数</td>
+<td>生成快照并回传；快照过程中等待标签读取</td>
+</tr>
+<tr>
+<td><code>model_transform</code></td>
+<td>block_name、matrix</td>
+<td>矩阵为 16 个有限数值；异步变换、PCA 重算与显示</td>
+</tr>
+<tr>
+<td><code>config_apply</code></td>
+<td>config</td>
+<td>保存配置副本；各模块是否消费需单独接线</td>
+</tr>
+</tbody>
+</table>
+<h2 id="section-49">附录 C. 文档来源与维护</h2>
+<ul>
+<li>主要事实源：当前 <code>src/</code> Python 代码、Qt .ui 文件、Conda 环境定义和冒烟脚本。</li>
+<li>辅助事实清单：<a href="file:///D:/ORTPSS/orrtpss-work/recon/facts.md">facts.md</a>。</li>
+<li>辅助架构模型：<a href="file:///D:/ORTPSS/orrtpss-work/models/orrtpss.model.json">orrtpss.model.json</a>。</li>
+<li>架构图：<a href="file:///D:/ORTPSS/orrtpss-architecture/orrtpss.html">交互网页</a>、<a href="file:///D:/ORTPSS/orrtpss-architecture/orrtpss.svg">SVG</a>。</li>
+<li>本文包含当前实现说明、静态阅读发现和扩展建议；扩展建议不代表已修改应用。</li>
+<li>维护时优先复查 main.py 的装配、服务分发表和 GUI 结果分发，然后更新本文的功能状态及组件清单。</li>
+</ul>
+</article><footer>离线阅读版 · 配套 Markdown 可继续编辑 · 本次未运行应用或测试</footer></main></body></html>

@@ -1,0 +1,146 @@
+@startuml PCABallDesign
+' 功能四：三维球（PCA 可视化 + PCA 编辑改位姿 + 拖拽改位姿）数据流图（与 04_PCABall.md 对应）
+' 以 OverallArchitecture.pu 为基础改编：V = PCA 可视化链路（已实现），
+' P = PCA 编辑改位姿链路（简化：GUI 推导 T + 复用已归档的 model_transform 管道），
+' D = 三维球拖拽改位姿链路（GUI 拖拽预览 + 松手复用 P 管道落地）。
+!theme plain
+
+' ===================== 全局样式（与总体架构图一致） =====================
+title 功能四：三维球 — PCA 可视化 + PCA 编辑改位姿（基于总体架构图简化）
+skinparam componentStyle rectangle
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam arrowThickness 1.5
+skinparam nodesep 60
+skinparam ranksep 90
+
+' ===================== 交互层 (Interaction) =====================
+package "交互层 (Interaction)" as pres #FDF3E7 {
+    package "输入 (Input)" as pres_in #FCE4D6 {
+        component "输入交互器\nInputInteractor\nhandle_display\nhandle_model_transform(恢复)" as App_Input
+    }
+    package "输出 (Output)" as pres_out #DDEBF7 {
+        component "输出交互器\nOutputInteractor" as App_Output
+        component "显示\nDisplay" as pres_disp
+    }
+    package "GUI (PySide6)" as pres_gui #FCE4D6 {
+        component "主窗口\nMainWindow\npca dict 识别 / 绘制触发" as GUI_Window
+        component "三维球\npca_ball\n(质心球+三主轴箭头，等长)\n拖拽手柄：拖球=平移/拖轴=旋转" as BALL
+        component "3D 视口\nViewportWidget\n拖拽预览(SetUserMatrix)\n屏幕空间命中测试" as GUI_Viewport
+        component "PCA 编辑对话框\nPcaEditDialog(新增)\n质心xyz+欧拉角+缩放\n非模态：打开即位姿编辑会话" as DIALOG
+    }
+}
+
+' ===================== 业务层 (Business) =====================
+package "业务层 (Business)" as app #E8F0FE {
+    package "业务调度器\nBusinessScheduler" as App_Scheduler #D7E7F8 {
+        component "获取输入信号\nSignalAcquisition" as Scheduler_In
+        component "模块交互\nModuleInteraction\n(未注册 kind 转发)" as Scheduler_Mod
+        component "服务调度器\nServiceScheduler" as Scheduler_Compute
+    }
+    component "成果调度器\nResultScheduler" as App_Result
+}
+
+' ===================== 服务层 (Service) =====================
+package "服务层 (Service)" as svc #FFF2CC {
+    component "服务管理器\nServiceManager\n_handle_model_transform(恢复)" as Core_Compute
+
+    package "内存访问模块\nMemoryAccessModule" as Mem_Access #D7E7F8 {
+        component "内存读取模块\nMemoryReadModule" as Svc_Read
+        component "显示模块\nDisplayModule\ndisplay_async" as Svc_Display
+    }
+
+    package "执行模块\nExecutionModule" as Exec_Module #D7E7F8 {
+        package "一次性计算\nOneShotCompute\n(one_shot_compute/)" as OneShot_Module #E8F0FE {
+            component "模型位姿模块\nModelTransformModule\n(自 git 历史恢复)" as Svc_Transform
+        }
+    }
+
+    component "线程处理器\nThreadProcessor" as Core_Thread
+}
+
+' ===================== 核心层 (Core) =====================
+package "核心层 (Core)" as core #E9F7EF {
+    package "内存管理器\nMemoryManager" as Core_Memory #D7E7F8 {
+        package "动态内存\nDynamicMemory" as Compute_DynMem #E8F0FE {
+            component "动态内存管理器\nDynamicMemoryManager" as DynMem_Manager
+            component "动态内存块\nDynamicMemoryBlock\n(mesh / pca 标签)" as Compute_DynBlock
+        }
+    }
+}
+
+' ===================== 可视化链路 V（display_async 非阻塞读内存 pca，已实现） =====================
+GUI_Window --> App_Input : V1. display 信号（低频直通）\n(block, path="pca")
+GUI_Window ..> Scheduler_Compute : V2-V4. 经业务层转发\n_handle_display -> display_async（非阻塞）
+Svc_Display --> Core_Thread : V5. 提交读取任务（许可校验）
+Core_Thread ..> Compute_DynBlock : V6. block.get("pca")
+Svc_Display ..> GUI_Window : V7. pca dict 回传（成果通路 -> Qt 信号）
+GUI_Window --> BALL : V8. 绘制三维球\npv.Sphere 质心球 + pv.Arrow 主轴x3\nadd_mesh(name="pca_ball_*")
+
+' ===================== PCA 编辑改位姿链路 P（简化：复用 model_transform 管道） =====================
+' --- P1-P2 编辑对话框（GUI 线程，数值输入 + 推导 T） ---
+BALL ..> DIALOG : P1. 「编辑 PCA」\n预填当前 pca（质心/主轴/方差）
+DIALOG --> App_Input : P2. 确认 -> pca_lib.pca_to_transform\n推导 4x4 -> handle_model_transform\n(model_transform 信号)
+
+' --- P3-P5 业务层转发（低频直通） ---
+App_Input --> Scheduler_In : P3. 下发
+Scheduler_In --> Scheduler_Mod : P4. 分发（未注册 -> 转发）
+Scheduler_Mod --> Scheduler_Compute : P5. send_signal
+
+' --- P6-P9 服务层：单任务读-变-写 ---
+Scheduler_Compute --> Core_Compute : P6. receive_signal\n(model_transform)
+Core_Compute --> Svc_Transform : P7. 委托（run_oneshot）
+Svc_Transform --> Core_Thread : P8. 提交单任务（许可校验）\nget mesh -> apply_transform(T)
+Core_Thread --> Compute_DynBlock : P9. set（版本自增）\n重算 PCA（复用 pca_lib）应≈目标
+
+' --- P10 重渲染 + 三维球刷新 ---
+Svc_Transform --> Svc_Display : P10. display_async 重渲染
+Svc_Display ..> GUI_Window : pca dict 回传（成果通路）
+GUI_Window --> BALL : 三维球按新 pca 重绘
+
+' ===================== 三维球拖拽改位姿链路 D（编辑会话内：GUI 预览 + 复用 P 管道落地，已实现） =====================
+' --- D0 编辑会话（「编辑 PCA」= 数值对话框 + 拖拽手柄二合一） ---
+DIALOG ..> GUI_Viewport : D0. 打开非模态对话框 -> set_pose_edit_active(True)\n（关闭对话框 / Esc -> False 退出会话）
+
+' --- D1-D2 拖拽预览（全 GUI 线程，不动内存、不发信号；仅会话内生效） ---
+GUI_Viewport --> BALL : D1. 会话内屏幕空间命中测试\n拖球体=平移 / 拖主轴箭头=绕轴旋转\n（非会话按下零处理，相机交互零影响；\n会话内命中吞掉按下事件，相机静止）
+GUI_Viewport --> GUI_Viewport : D2. 拖拽预览\n屏幕位移->世界平移 / 屏幕转角->绕主轴旋转\nSetUserMatrix 同步模型与球 actor
+
+' --- D3-D4 松手落地（复用 P 管道：model_transform 信号 -> 单任务读-变-写） ---
+GUI_Viewport --> App_Input : D3. 松手 -> 模型 actor 累积矩阵\n(行主序 16 元素) -> handle_model_transform\n(model_transform 信号)
+App_Input ..> Scheduler_Compute : D4. 复用 P3-P9 管道\n(单任务读-变-写：位姿固化进顶点 + 重算 PCA)
+Scheduler_Compute ..> Svc_Display : D5. 复用 P10 重渲染\nactor 重建（预览矩阵随旧 actor 销毁）
+GUI_Window --> BALL : 三维球按新 pca 重绘（预览/落地无缝衔接）
+Svc_Display ..> DIALOG : D6. pca dict 回传 -> update_pca\n对话框预填值实时刷新（数值编辑作用于最新位姿）
+
+' ===================== 辅助关系（虚线） =====================
+DynMem_Manager ..> Core_Thread : 许可（读写前置校验）
+GUI_Viewport ..> GUI_Window : 选中模型（联动，已有）
+
+note bottom of Svc_Transform
+  **T 推导（对话框内，pca_lib 纯函数）**
+  pca_to_transform(当前 pca, 目标 pca):
+    线性 L = A'的转置·diag(σ)·A
+      σi = sqrt(v'i / vi)（未改缩放时 σ=1，纯旋转）
+    平移 t = c' - L·c
+    返回 4x4（16 元素）
+  对话框输入：质心 xyz + 欧拉角 rx/ry/rz
+  （合成 A'）+ 三轴缩放比例（默认 1）
+end note
+
+legend bottom
+  <b>设计状态：V / P / D 链路均已实现</b>
+  V1-V8：PCA 可视化（display_async 非阻塞读内存）。
+  P：PCA 编辑改位姿（对话框推导 T -> model_transform 管道）。
+  D：三维球拖拽改位姿（并入「编辑 PCA」编辑会话：打开对话框
+  即激活拖拽手柄，数值 + 拖拽二合一、共用落地管道；
+  拖拽仅会话内生效——非会话按下零处理，相机交互零影响；
+  命中测试走屏幕空间——质心球在封闭模型内部不被表面抢走；
+  拖拽落地后对话框预填值实时刷新 update_pca；
+  无新增信号类型、无新增服务模块）。
+  P1-P2 / P6-P10 / D1-D2：GUI 线程；P6-P10 落地：ortpss-svc 异步。
+endlegend
+
+@enduml

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>LogPanel</class>
+ <widget class="QWidget" name="LogPanel">
+  <property name="geometry">
+   <rect>
+    <x>0</x>
+    <y>0</y>
+    <width>480</width>
+    <height>320</height>
+   </rect>
+  </property>
+  <property name="windowTitle">
+   <string>日志面板</string>
+  </property>
+  <layout class="QVBoxLayout" name="panelLayout">
+   <item>
+    <widget class="QPlainTextEdit" name="logView">
+     <property name="readOnly">
+      <bool>true</bool>
+     </property>
+     <property name="maximumBlockCount">
+      <number>5000</number>
+     </property>
+     <property name="placeholderText">
+      <string>（日志服务输出将显示在此处）</string>
+     </property>
+    </widget>
+   </item>
+  </layout>
+ </widget>
+</ui>
