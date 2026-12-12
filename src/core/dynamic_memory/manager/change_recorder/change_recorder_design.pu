@@ -1,0 +1,27 @@
+@startuml ChangeRecorderDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 变更记录器 (ChangeRecorder) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 变更记录器 =====================
+component "变更记录器\nChangeRecorder" as Recorder #D7E7F8
+
+' ===================== 协作对象 =====================
+component "历史管理器\nHistoryManager" as Hist #E9F7EF
+
+' ===================== 关系 =====================
+Recorder --> Hist : 记录修改情况
+
+note bottom of Recorder
+  **职责**
+  将每次写入动态内存块的修改情况
+  记录到历史管理器，支撑回滚 / 撤销
+end note
+
+@enduml

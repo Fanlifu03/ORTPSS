@@ -1,0 +1,29 @@
+@startuml AllocatorDesign
+!theme plain
+
+' ===================== 全局样式 =====================
+title 分配器 (Allocator) — 设计
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 分配器 =====================
+component "分配器\nAllocator" as Alloc #D7E7F8
+
+' ===================== 协作对象 =====================
+component "外部动态内存管理器\nExternalDynamicMemoryManager" as Core_Signal #E9F7EF
+component "动态内存块\nDynamicMemoryBlock" as DynBlock #E9F7EF
+
+' ===================== 关系 =====================
+Core_Signal --> Alloc : 分配动态内存
+Alloc --> DynBlock : 创建块
+
+note bottom of Alloc
+  **职责**
+  响应外部动态内存管理器的分配请求，
+  创建动态内存块
+end note
+
+@enduml

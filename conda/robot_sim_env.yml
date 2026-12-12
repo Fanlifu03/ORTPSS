@@ -1,0 +1,15 @@
+name: robot_sim
+dependencies:
+  - python=3.11
+  - numpy
+  - scipy
+  - pip
+  - conda-forge::pinocchio
+  - conda-forge::trimesh
+  - conda-forge::hpp-fcl
+  - pyside6
+  - pip:
+    - pyvista==0.48.4
+    - pyvistaqt==0.12.0
+    - urdf-parser-py==0.0.4
+    - networkx==3.6.1

@@ -66,3 +66,7 @@ htmlcov/
 *.sqlite
 *.sqlite3
 *.db
+
+# ---- 模型资源（本地测试资产，不入库） ----
+model/
+robot_urdf/

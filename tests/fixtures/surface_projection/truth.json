@@ -1,0 +1,68 @@
+{
+  "fixture_id": "synthetic-plane-01",
+  "method": "analytic plane intersection from authored 3D points; independent of tested backprojection",
+  "points": [
+    {
+      "annotation_id": "center",
+      "pixel": [
+        320.0,
+        240.0
+      ],
+      "xyz_mm": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "normal_workpiece": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    },
+    {
+      "annotation_id": "off_axis",
+      "pixel": [
+        369.0,
+        268.0
+      ],
+      "xyz_mm": [
+        35.0,
+        20.0,
+        0.0
+      ],
+      "normal_workpiece": [
+        0.0,
+        0.0,
+        -1.0
+      ]
+    }
+  ],
+  "contours": [
+    {
+      "annotation_id": "outline",
+      "ring_id": "outer-1",
+      "xyz_mm": [
+        [
+          -30.0,
+          -20.0,
+          0.0
+        ],
+        [
+          30.0,
+          -20.0,
+          0.0
+        ],
+        [
+          30.0,
+          20.0,
+          0.0
+        ],
+        [
+          -30.0,
+          20.0,
+          0.0
+        ]
+      ]
+    }
+  ]
+}

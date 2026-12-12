@@ -1,0 +1,405 @@
+{
+  "schema_version": 1,
+  "units": "mm",
+  "workpiece_frame": "fast calibrated table",
+  "raw_camera": {
+    "image_size_wh": [
+      2064,
+      1544
+    ],
+    "K": [
+      [
+        2323.6050366985924,
+        0.0,
+        1042.8508003618392
+      ],
+      [
+        0.0,
+        2323.368954220168,
+        712.348497245048
+      ],
+      [
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "distortion_order": [
+      "k1",
+      "k2",
+      "p1",
+      "p2",
+      "k3"
+    ],
+    "dist_coeffs": [
+      -0.23378891738167948,
+      0.1621433487436711,
+      0.000986435361071993,
+      -0.00060796682324433,
+      -0.07137697108764807
+    ],
+    "T_camera_from_workpiece": [
+      [
+        0.026000158088792805,
+        -0.9925387101956771,
+        -0.11912556628389911,
+        -35.89999999999999
+      ],
+      [
+        -0.9996570714592974,
+        -0.02618662791237358,
+        1.1835531250830194e-16,
+        69.6
+      ],
+      [
+        -0.003119496879127324,
+        0.119084714727293,
+        -0.992879196809733,
+        2097.9
+      ],
+      [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ]
+    ],
+    "distortion_model": "brown_conrady"
+  },
+  "source_file_sha256": {
+    "camera_calibration.json": "672fce56644d61e7f6084cc23c4d036e40f61801d7a38a4b962ef2598039e62b",
+    "corner_backprojection.json": "1379fb8cd18a33bb9d0c85c7ae85e3a99312d176a9715d46ea426795d570a06c"
+  },
+  "excluded": {
+    "bule1_t2": "Archived corners do not agree with the current cloud: P2 has no depth and the other three are 86-140 mm from the archived rim plane."
+  },
+  "cases": [
+    {
+      "frame": "bule0",
+      "rim_scene": "bule0/scene.json",
+      "rim_truth": "bule0/truth.json",
+      "source_sha256": {
+        "bule0.png": "7dc28211090a02dfb71345c24fd7d2911f9d0df85494df8de705b9fd92831a99",
+        "bule0_organized_pc.npy": "3a777173127cc29385919d74510e4f38af5cec36e0a9080f5f784c1e450ffc8a",
+        "box_result.json": "c70aa73199536a1beedee929c4bf5a0ec4e1b17e5557c17fbfbd4db4e0c7f6dc"
+      },
+      "scan_triangles": 8360,
+      "scan_scene": "bule0/scan_scene.json",
+      "scan_truth": "bule0/scan_truth.json",
+      "field_scene": "bule0/field_scene.json",
+      "field_truth": "bule0/field_truth.json",
+      "field_triangles": 28524
+    },
+    {
+      "frame": "bule0_t",
+      "rim_scene": "bule0_t/scene.json",
+      "rim_truth": "bule0_t/truth.json",
+      "source_sha256": {
+        "bule0_t.png": "7213b3b0982197e15bfcb26fbff19279d1155aa4eac957e4d0ad6bef6958f8d4",
+        "bule0_t_organized_pc.npy": "a03f7c94f61ef62a151ec19466410d8cad7ec1b39ff8efacdc3a9b7696637f6b",
+        "box_result.json": "96d70289068e233b8124fac0bfcb5dd580d7209452bed4c5d847cc6e244bf193"
+      },
+      "scan_scene": "bule0_t/scan_scene.json",
+      "scan_truth": "bule0_t/scan_truth.json",
+      "scan_triangles": 6280
+    },
+    {
+      "frame": "bule0_t0",
+      "rim_scene": "bule0_t0/scene.json",
+      "rim_truth": "bule0_t0/truth.json",
+      "source_sha256": {
+        "bule0_t0.png": "5565eb6782b18ee434b55324ffcb528642e64a2b61ca2c45e04b706c632e46ab",
+        "bule0_t0_organized_pc.npy": "16e31c1662156efeb183209b31f39f20488a1f683c6aac0d2e34fce00ca75bce",
+        "box_result.json": "d8b37f5eac45c8fb1d031e3201df0698e3c60f248d7383b030d6b06652c761b8"
+      },
+      "scan_scene": "bule0_t0/scan_scene.json",
+      "scan_truth": "bule0_t0/scan_truth.json",
+      "scan_triangles": 6830
+    },
+    {
+      "frame": "bule0_t1",
+      "rim_scene": "bule0_t1/scene.json",
+      "rim_truth": "bule0_t1/truth.json",
+      "source_sha256": {
+        "bule0_t1.png": "556326ed90f6f621039e9f1d162851a5cc4647cbf868dc5123860c2725c46f22",
+        "bule0_t1_organized_pc.npy": "eb9068c3ec2550eb96ff8774679c941871c6c47d01001708e4d35baa96e4840f",
+        "box_result.json": "dfbf6a033ef23e9e36beed502396327bb8f48ef05946ff2fb6645dd2a802c0e4"
+      },
+      "scan_scene": "bule0_t1/scan_scene.json",
+      "scan_truth": "bule0_t1/scan_truth.json",
+      "scan_triangles": 11372
+    },
+    {
+      "frame": "bule0_t2",
+      "rim_scene": "bule0_t2/scene.json",
+      "rim_truth": "bule0_t2/truth.json",
+      "source_sha256": {
+        "bule0_t2.png": "65b9c884410e1922faf31c842e784a4f51eb80972d7610b6bd9beb90000d051b",
+        "bule0_t2_organized_pc.npy": "ea637209845013b92afed3b1db64bb5b34c50f8f7eb90175551563acca16b65a",
+        "box_result.json": "9ddab09b8ee29aa493efc05281c86a8e08d6e4bd2fcb717829a4ae944cbc5056"
+      },
+      "scan_scene": "bule0_t2/scan_scene.json",
+      "scan_truth": "bule0_t2/scan_truth.json",
+      "scan_triangles": 9908
+    },
+    {
+      "frame": "bule0_tt",
+      "rim_scene": "bule0_tt/scene.json",
+      "rim_truth": "bule0_tt/truth.json",
+      "source_sha256": {
+        "bule0_tt.png": "072f05f602c9531c92170d287d1cec3dc6ddafa42920771cd8016a107c997c28",
+        "bule0_tt_organized_pc.npy": "3c8129c8f6e6463253bddcef83980b53288ddce0d31ce3816fd6a9f9a45b4b45",
+        "box_result.json": "9ee252907d427222e04299683f52b480831a2d346100545450becdcda4e45849"
+      },
+      "scan_scene": "bule0_tt/scan_scene.json",
+      "scan_truth": "bule0_tt/scan_truth.json",
+      "scan_triangles": 7386
+    },
+    {
+      "frame": "bule1",
+      "rim_scene": "bule1/scene.json",
+      "rim_truth": "bule1/truth.json",
+      "source_sha256": {
+        "bule1.png": "d459a3255def6ad205f747ebb438358deb5b54fe8e7a01394558fbed549ff9fa",
+        "bule1_organized_pc.npy": "0ef21f8db36fbc14e4b8120de372ebdd2a351c5e294fea1c1735a3ff29c11e18",
+        "box_result.json": "33aef078079fd9d9015cf3990035533baf4b9de488311011d70c474a323a0eeb"
+      },
+      "scan_scene": "bule1/scan_scene.json",
+      "scan_truth": "bule1/scan_truth.json",
+      "scan_triangles": 5700
+    },
+    {
+      "frame": "bule1_t",
+      "rim_scene": "bule1_t/scene.json",
+      "rim_truth": "bule1_t/truth.json",
+      "source_sha256": {
+        "bule1_t.png": "ab291364d06eb2c974b1799d14f9c8eb59ec90e40c599dcea2526f47bf67ad2e",
+        "bule1_t_organized_pc.npy": "dde4fc29c8194c87fad92605cfa90a7b5fa31dc9b17bc02d991fbded374aa11a",
+        "box_result.json": "2f1fc394f58c4a09931cbbec39c6c6c475794118ab9888e55b74f8b04ef9d5d2"
+      },
+      "scan_scene": "bule1_t/scan_scene.json",
+      "scan_truth": "bule1_t/scan_truth.json",
+      "scan_triangles": 5806
+    },
+    {
+      "frame": "bule1_t0",
+      "rim_scene": "bule1_t0/scene.json",
+      "rim_truth": "bule1_t0/truth.json",
+      "source_sha256": {
+        "bule1_t0.png": "cad3764eb967de747f1f2447482b72c9c71e3a4fa65cd6fdf6387a29e21c11c0",
+        "bule1_t0_organized_pc.npy": "bd301b768740e2a7414e4570943aeff602654335f675ab8cdbc12ac4ebd50737",
+        "box_result.json": "9bb7b69d074e5defe463c518e8dfe2e99084d6b370216393abb62cc774698a0b"
+      },
+      "scan_scene": "bule1_t0/scan_scene.json",
+      "scan_truth": "bule1_t0/scan_truth.json",
+      "scan_triangles": 2938
+    },
+    {
+      "frame": "bule1_t1",
+      "rim_scene": "bule1_t1/scene.json",
+      "rim_truth": "bule1_t1/truth.json",
+      "source_sha256": {
+        "bule1_t1.png": "e502ae2e09b9464b92fcc281c227649b45864305124f3b65c8265c9a440e372f",
+        "bule1_t1_organized_pc.npy": "50e563b4bfcd4cc082b4622da408ab36522fcf8b15552e0883ca0b0f38e9b756",
+        "box_result.json": "d4d7f1f1a42a92c1db85ca40b65382a028271d7c286105de676664e8a92becd4"
+      },
+      "scan_triangles": 4472,
+      "scan_scene": "bule1_t1/scan_scene.json",
+      "scan_truth": "bule1_t1/scan_truth.json"
+    },
+    {
+      "frame": "bule2",
+      "rim_scene": "bule2/scene.json",
+      "rim_truth": "bule2/truth.json",
+      "source_sha256": {
+        "bule2.png": "a3c66a4a26d5788444c02e87176877aa36f9abf83f99d427ccee458bd8ac273c",
+        "bule2_organized_pc.npy": "d5a58da814b017591e7025c18dda3ae678faed6fc17e3ebdcc92ae39b393c5a9",
+        "box_result.json": "7d41fa5fcce93fa0e502be26b1c2ea55af595764bd030dc481770f553bc5589b"
+      },
+      "scan_scene": "bule2/scan_scene.json",
+      "scan_truth": "bule2/scan_truth.json",
+      "scan_triangles": 3850
+    },
+    {
+      "frame": "bule2_t",
+      "rim_scene": "bule2_t/scene.json",
+      "rim_truth": "bule2_t/truth.json",
+      "source_sha256": {
+        "bule2_t.png": "cee65b44aa7eb73e6a2a6db9e6c0c2152581a5ba14477be7b12fdb4d82706c9b",
+        "bule2_t_organized_pc.npy": "535ec53ece0cdf8c6e672df21ce020c1baa19981edf0611734e5ec6fa8d443b8",
+        "box_result.json": "64f0282c66ff71f59564effddc2e36ea30ceaeeae2071d6ab96ad386f94a2f01"
+      },
+      "scan_scene": "bule2_t/scan_scene.json",
+      "scan_truth": "bule2_t/scan_truth.json",
+      "scan_triangles": 3650
+    },
+    {
+      "frame": "bule2_t0",
+      "rim_scene": "bule2_t0/scene.json",
+      "rim_truth": "bule2_t0/truth.json",
+      "source_sha256": {
+        "bule2_t0.png": "c7145585288ddcca8c700b65c5f5b8d9dd8de9d6e191edd6333479a73e81f1a9",
+        "bule2_t0_organized_pc.npy": "b63f5837ebca975aa6f848ed970cc387866ddc1b855bbd798b3382517a119c99",
+        "box_result.json": "0d8b0be93b598c66ac89c412e34e80997c59a8698dacca3d5e1ab445cb3ef46f"
+      },
+      "scan_scene": "bule2_t0/scan_scene.json",
+      "scan_truth": "bule2_t0/scan_truth.json",
+      "scan_triangles": 2066
+    },
+    {
+      "frame": "bule2_t1",
+      "rim_scene": "bule2_t1/scene.json",
+      "rim_truth": "bule2_t1/truth.json",
+      "source_sha256": {
+        "bule2_t1.png": "e684b4030a73f5683a32f2a8e105445dc4be5a5c84fd80af4da986224a7e0f3c",
+        "bule2_t1_organized_pc.npy": "ea871688ed544a2fce8fe7dbcc4921674b2121bd404640ba67ca4c9d01f6df67",
+        "box_result.json": "d0ab217d8030337ffd4f6ae3a6c37eb387b1e33a73e97cc916a7eecff8b0c427"
+      },
+      "scan_scene": "bule2_t1/scan_scene.json",
+      "scan_truth": "bule2_t1/scan_truth.json",
+      "scan_triangles": 3952
+    },
+    {
+      "frame": "bule2_t2",
+      "rim_scene": "bule2_t2/scene.json",
+      "rim_truth": "bule2_t2/truth.json",
+      "source_sha256": {
+        "bule2_t2.png": "4e06b2b13515fc29d40a9cecf1f7335c1f8de18aaf5595401c39602a74020810",
+        "bule2_t2_organized_pc.npy": "68e96e234afefafeb521bdbaaac4c5fdc8a42ed6ceb592fc448849c0be1cf628",
+        "box_result.json": "dd449cd0f34b825735552038c5b22c572fd0886ac51cd9deab7b46eddca59fab"
+      },
+      "scan_triangles": 2042,
+      "scan_scene": "bule2_t2/scan_scene.json",
+      "scan_truth": "bule2_t2/scan_truth.json"
+    }
+  ],
+  "pixel_domain": "Native distorted capture; zero-based (column,row). RGB16 PNG overlays preserve original gray16 values outside the annotations.",
+  "primary_scenes": "For comparison with captured XYZ, use scan_camera_scene.json or field_camera_scene.json with the matching *_camera.stl.",
+  "camera_frame_cases": [
+    {
+      "frame": "bule0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0/scan_camera_scene.json",
+      "scan_truth": "bule0/scan_camera_truth.json",
+      "field_scene": "bule0/field_camera_scene.json",
+      "field_truth": "bule0/field_camera_truth.json",
+      "rim_scene": "bule0/rim_camera_scene.json",
+      "rim_truth": "bule0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t/scan_camera_scene.json",
+      "scan_truth": "bule0_t/scan_camera_truth.json",
+      "rim_scene": "bule0_t/rim_camera_scene.json",
+      "rim_truth": "bule0_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t0/scan_camera_scene.json",
+      "scan_truth": "bule0_t0/scan_camera_truth.json",
+      "rim_scene": "bule0_t0/rim_camera_scene.json",
+      "rim_truth": "bule0_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t1/scan_camera_scene.json",
+      "scan_truth": "bule0_t1/scan_camera_truth.json",
+      "rim_scene": "bule0_t1/rim_camera_scene.json",
+      "rim_truth": "bule0_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_t2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_t2/scan_camera_scene.json",
+      "scan_truth": "bule0_t2/scan_camera_truth.json",
+      "rim_scene": "bule0_t2/rim_camera_scene.json",
+      "rim_truth": "bule0_t2/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule0_tt",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule0_tt/scan_camera_scene.json",
+      "scan_truth": "bule0_tt/scan_camera_truth.json",
+      "rim_scene": "bule0_tt/rim_camera_scene.json",
+      "rim_truth": "bule0_tt/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1/scan_camera_scene.json",
+      "scan_truth": "bule1/scan_camera_truth.json",
+      "rim_scene": "bule1/rim_camera_scene.json",
+      "rim_truth": "bule1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t/scan_camera_scene.json",
+      "scan_truth": "bule1_t/scan_camera_truth.json",
+      "rim_scene": "bule1_t/rim_camera_scene.json",
+      "rim_truth": "bule1_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t0/scan_camera_scene.json",
+      "scan_truth": "bule1_t0/scan_camera_truth.json",
+      "rim_scene": "bule1_t0/rim_camera_scene.json",
+      "rim_truth": "bule1_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule1_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule1_t1/scan_camera_scene.json",
+      "scan_truth": "bule1_t1/scan_camera_truth.json",
+      "rim_scene": "bule1_t1/rim_camera_scene.json",
+      "rim_truth": "bule1_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2/scan_camera_scene.json",
+      "scan_truth": "bule2/scan_camera_truth.json",
+      "rim_scene": "bule2/rim_camera_scene.json",
+      "rim_truth": "bule2/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t/scan_camera_scene.json",
+      "scan_truth": "bule2_t/scan_camera_truth.json",
+      "rim_scene": "bule2_t/rim_camera_scene.json",
+      "rim_truth": "bule2_t/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t0",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t0/scan_camera_scene.json",
+      "scan_truth": "bule2_t0/scan_camera_truth.json",
+      "rim_scene": "bule2_t0/rim_camera_scene.json",
+      "rim_truth": "bule2_t0/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t1",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t1/scan_camera_scene.json",
+      "scan_truth": "bule2_t1/scan_camera_truth.json",
+      "rim_scene": "bule2_t1/rim_camera_scene.json",
+      "rim_truth": "bule2_t1/rim_camera_truth.json"
+    },
+    {
+      "frame": "bule2_t2",
+      "coordinate_frame": "camera",
+      "scan_scene": "bule2_t2/scan_camera_scene.json",
+      "scan_truth": "bule2_t2/scan_camera_truth.json",
+      "rim_scene": "bule2_t2/rim_camera_scene.json",
+      "rim_truth": "bule2_t2/rim_camera_truth.json"
+    }
+  ],
+  "recommended_coordinate_frame": "camera",
+  "camera_frame_definition": "Camera-coordinate scenes store the STL and reference XYZ in the acquisition camera frame. Their workpiece-to-camera transform is identity. Original table-coordinate scenes use raw_camera.T_camera_from_workpiece.",
+  "workpiece_frame_for_camera_cases": "native acquisition camera"
+}

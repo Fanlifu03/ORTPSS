@@ -1,0 +1,63 @@
+@startuml StaticMemoryManagerStructure
+!theme plain
+
+' ===================== 全局样式 =====================
+title 静态内存管理器 (StaticMemoryManager) — 结构
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #555555
+skinparam linetype ortho
+
+' ===================== 静态内存管理器（管理中心） =====================
+package "静态内存管理器 StaticMemoryManager" as Manager #D7E7F8 {
+
+    component "读写锁 lock\n(线程安全保护)" as Lock
+
+    package "内存块集合 blocks\n(管理多个静态内存块)" as Blocks #E8F0FE {
+        component "静态内存块（默认）\ndefault" as Block1
+        component "静态内存块 ...\n其他块" as Block2
+    }
+
+    package "已授权访问者 granted\n(访问同意)" as Granted #E8F0FE {
+        component "访问者 1\n(如动态内存管理器)" as G1
+        component "访问者 2" as G2
+    }
+
+    package "数据访问（经同意）" as Access #E8F0FE {
+        component "读取数据\nread_data" as OpRead
+        component "写入数据\nwrite_data" as OpWrite
+    }
+}
+
+' ===================== 外部访问者 =====================
+package "访问者（外部）" as Visitor #FFF2CC {
+    component "动态内存管理器\nDynamicMemoryManager" as DynMemManager
+}
+
+' ===================== 关系 =====================
+' --- 管理器 -> 静态内存块（管理 / 读写） ---
+Manager --> Block1 : 管理/读写
+Manager --> Block2 : 管理/读写
+
+' --- 访问者 -> 管理器（申请同意）/ 管理器 -> 访问者（同意） ---
+DynMemManager --> Manager : 申请同意
+Manager --> DynMemManager : 同意
+
+' ===================== 职责说明 =====================
+note bottom of Manager
+  **静态内存管理器职责**
+  1. 管理多个静态内存块（创建 / 注册 / 获取 / 移除）
+  2. 提供访问同意机制（申请同意 / 同意）
+  3. 经同意后读写静态内存块数据
+end note
+
+' ===================== 访问同意说明 =====================
+note bottom of Granted
+  **访问同意流程**
+  1. 访问者向管理器「申请同意」
+  2. 管理器「同意」后记入 granted
+  3. 访问者凭同意可经管理器读写数据（read_data / write_data）
+end note
+
+@enduml

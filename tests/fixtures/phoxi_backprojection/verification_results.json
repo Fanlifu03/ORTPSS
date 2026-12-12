@@ -1,0 +1,5781 @@
+{
+  "verification_date": "2026-11-23",
+  "timezone": "Asia/Tokyo",
+  "python_executable": "D:\\ORTPSS\\.repair-tools\\venv\\Scripts\\python.exe",
+  "gui_platform": "offscreen",
+  "source_sha256": {
+    "src/core/contracts/surface_projection.py": "1b35b50adf2192751aa9d129d068951c9b4aa2696b07c3f961280295974f7931",
+    "src/service/execution/one_shot_compute/surface_projection.py": "b988e8c8dddfcb6fd67780ff53fb50bb781a013c5e70fc0f79729e32786b386d",
+    "src/interaction/gui/defect_projection_dialog.py": "3d05076c3312d0f2cf678765c45b890ec0919d89c3f75b845823faa23256022a",
+    "src/interaction/workflows/projection_session.py": "697054abfdb9190775cdee3e9b1a21f61b5d58e0ddcc5be5755b51a9e1a321af",
+    "src/service/execution/one_shot_compute/computation_module.py": "475b2fe8bad3055af5fc930ddf3bfe98f65c95a6528d276f2c68c0f007199f06",
+    "src/service/execution/one_shot_compute/stl_import_module.py": "1e6011ce356834fbc4b6a2d3304aef61e26106e7bad8c4a3334c96ca04559d72",
+    "src/interaction/gui/workbench_controller.py": "a37c549640ab6d251cac3f5d32e6d0843dd9c4e6f61f8b650526d02f7ae2aa71",
+    "src/service/service_manager.py": "9b06313aa91bc2817ae2c5b76f042df7096fe51b1a4dc6bd177ca7b5f991dba0"
+  },
+  "fixture_sha256": {
+    "index.json": "e6a75ad726b9a83239dd90d426d222fab8d098b3567febfb8338d856bb771902",
+    "test_phoxi_backprojection.py": "5874188bdc508e18ae021e07e14df651a38c4797b89c0805beaf2774194cba39",
+    "bule0/field.stl": "7733d4ccacb59b4fe2b60c1e8daa001635eb31c9d3a94114db394e928347cd8f",
+    "bule0/field_scene.json": "21e6113753bdbf6cd9f7b1f7fd88d034519d188980c28f789fc251ff2b095833",
+    "bule0/field_truth.json": "000d3a97917c6abdbeda60283af5469069d744e8f97b7db75e495c924fbbab9c",
+    "bule0/raw_corners.png": "0ad1fa7062dbc9f3bae6ed2be311f019d4f1c2ae2f09e32863c1573ea62f0cf5",
+    "bule0/raw_field_points.png": "31bbb38b820966c1923608385c9c042acd9bc7a657be9696a582e56b9d77be72",
+    "bule0/raw_scan_points.png": "ecbeb5fda31d4ec68ecee38bdd7b8c314314555b40b8325c5c540745291a4b7a",
+    "bule0/rim.stl": "f2d5d70e419c42392fd197b28365fdfdfefcf4cab38702bfc9c4c43dcdff3ec0",
+    "bule0/scan.stl": "69034456f295926b7794c6345fde49dce4e5559f5ba16ed2a9ea119a2bbcc060",
+    "bule0/scan_scene.json": "0b92ce172e4d95eaaadd7dd3b9f5475af92844b51608f42f539dbb7e8d6dfd37",
+    "bule0/scan_truth.json": "232649577641384d07ae134e339990e1f6021f9dbe7af802bc63fe4879380d47",
+    "bule0/scene.json": "28fb9ffa6ae9322cceb1303f142d43ef53fb7d76540cb7063a96ced2b7907231",
+    "bule0/truth.json": "e49d63662a8a7c46334e815963f4c671257ca4a938caf3b8162bc32541e12463",
+    "bule0_t/raw_corners.png": "3d88a4990786396511748a6cc958c908458d3ce2d33ee406f36218ec570d305b",
+    "bule0_t/raw_scan_points.png": "6fa59c74383022219adf04b90147329cf7b5ea48a387d14a5e2d096c5f34d460",
+    "bule0_t/rim.stl": "a11654f514c3ffc1401714844b884c8568f2258c9aa364393fc458e75f070fdc",
+    "bule0_t/scan.stl": "7c3f611a2ba7fafe63762ebd5a9a4af142ae62d7502426e453d9a621aa09e83b",
+    "bule0_t/scan_scene.json": "206ee5835c75d12926c5b1d6826700850bdcb9b8a821cdef2ced65f4e257d580",
+    "bule0_t/scan_truth.json": "6dddcaa5a1368559ad1d74e18b110135c5f32f17f6d78e745290b7fe3b07ff93",
+    "bule0_t/scene.json": "d534d306bccb95696108a86b372ce5f4ccd7a41faa5bfcce4297c4d6c5f72df7",
+    "bule0_t/truth.json": "26c9f8fe3116630a9ef58ff2d2d6ce6b33bb54820191d32e4d05af70abb1adeb",
+    "bule0_t0/raw_corners.png": "919e2858a0d14ae78f0386761061fe8aa76ced0438864f911ef6415b29d0937a",
+    "bule0_t0/raw_scan_points.png": "fe54715333df461f87bea4d922cec4475b2d3f4a2146a4ee11470b60b37caa83",
+    "bule0_t0/rim.stl": "b5cc538124e5293317e22813303d4ca03aaf008a63ef96867cb5011bc3f1aae7",
+    "bule0_t0/scan.stl": "2b95de6eda3656ea6eee37f1ef39f5610fad71087d4df0cfac1b14980db701f1",
+    "bule0_t0/scan_scene.json": "61ef58fb65e6f14c0ad3773d918cf5d9d55d9bedbabe61488a86285d9481498a",
+    "bule0_t0/scan_truth.json": "42fdc0e44ea2fca2674c8d61ecd6021d2528667da111c429a35074f2234769cc",
+    "bule0_t0/scene.json": "06bd3a9293a84bbe544d23419351a9c0b56ec5dcf14a55c7de080361485d220c",
+    "bule0_t0/truth.json": "86a524080b04452dcc0fa79aa0a2fded2dfb30eb4409d1a2317bf06e99faa2d0",
+    "bule0_t1/raw_corners.png": "a14711021185f8999935609da2554c03039c5d3c0a2348267de3324c460970ad",
+    "bule0_t1/raw_scan_points.png": "ab5e1d18d5cf0b71abffe028124a9a2d4ede30a472f73a012b016b2ba29249f2",
+    "bule0_t1/rim.stl": "f339f957e114f8106a45620da3e328b778a62f61b7c8f18868f0cced018fbf99",
+    "bule0_t1/scan.stl": "85b024742ac1e628b7e331a4ca23ad5e2bce74f7e0f118b0625330009dd1f460",
+    "bule0_t1/scan_scene.json": "9ba3c912da14d399d3fe607c118d13c83425902e66f04ba8ac3edde25f2dc805",
+    "bule0_t1/scan_truth.json": "59ade0e815f6c3922b838a205aa35a7de908e643756b143de8c44463836039c8",
+    "bule0_t1/scene.json": "787684915bd911a30c4c3b78d7563e68d5e94d93a9e9699e51d0ba88e9d647a0",
+    "bule0_t1/truth.json": "d3ff43dd15b69e56de574daad3d7a959d0020c19e9dcc664dd4c61beb541a411",
+    "bule0_t2/raw_corners.png": "9c5c3c5781b1a0d7c16a5b6d0e1debd2db8037fa34bb1f6a5308c499f1c7234c",
+    "bule0_t2/raw_scan_points.png": "a2cbc044dbce530a14be43cc68a479bf5f688dd16d7289d3977d2fc957ef862c",
+    "bule0_t2/rim.stl": "3937ba7151e2c6ce0e01ed253d716836169302580863713038eb43518531b35d",
+    "bule0_t2/scan.stl": "5c91f93f512b4da0809becf150f1e973f09df6d7bede82f1f5ceba7b5497a697",
+    "bule0_t2/scan_scene.json": "a7670876d2abd0c5d26026165984a5da9f4e3e29db4f5c05e950886ccf55788f",
+    "bule0_t2/scan_truth.json": "2aefe07c50159323e115505c2277f46bea69a80e53ddd63d7a7244f0a141161a",
+    "bule0_t2/scene.json": "1aeb07634d7205b2d304ca7c6c9bc34ecf024d386aad402403ae166e29bfa13c",
+    "bule0_t2/truth.json": "adc3d01a4d6454da094630f90c0460837d9d6ca71da2e2141295d8cdca7dd90d",
+    "bule0_tt/raw_corners.png": "2db846be2594bf3863d43dc1bec4abdc768ff8f6ccd23098d11a252ebbb79bdc",
+    "bule0_tt/raw_scan_points.png": "2585ba1cb88e5f5b96adc4918a40084363322e24ffd9b68bc1bba176b9ff6867",
+    "bule0_tt/rim.stl": "4dcd7d1bafc2ca6fc2b0fed3f778224fae009409db5bcd1860fb5061a031b5aa",
+    "bule0_tt/scan.stl": "5dc4481d99712fed8a087eb0deeb7ec6ec8033000f1254c79e2e3546bd518553",
+    "bule0_tt/scan_scene.json": "70431a51319c5aa02e851d5da64d0093608d2f000a1a275488db32fec6ad9c94",
+    "bule0_tt/scan_truth.json": "e1644b8653ae2bbf3c84bb056f218c948c4fe4effb88dd79d801031e96ee19c8",
+    "bule0_tt/scene.json": "a01ddeb0e467d84dfe865d1bc6f302dfdee5f80102e761dc232801305e33f24f",
+    "bule0_tt/truth.json": "520d676778ea3b431268d1ca0db9c10abdb902787259196f24a3b5cfe15ff3c7",
+    "bule1/raw_corners.png": "ad1fb2b6b94c5e0f6a383e80742dab3848e07623f1508a017116f13616c6b0c0",
+    "bule1/raw_scan_points.png": "bc8a15571fe7b781d18c5842496f02765d567ac3d1a6ae7a0f8a456650d76454",
+    "bule1/rim.stl": "404d8544e7007c695857220a86d249655fdab35e23d2175e978ddf54d57dc52f",
+    "bule1/scan.stl": "6165e2705fe265241f2d894dd13a4f75df2fb080400928ff9d0acc32ab5d3fb8",
+    "bule1/scan_scene.json": "4ac6c3babbe5a6dd4fc826989dccd4d20faba9a4944ad723ba3ab36c5fe8b51a",
+    "bule1/scan_truth.json": "c0f4f917cf21348fc8c9c5f7a1d9f9579c2272d91c3bec6c4dc1f292b55c958f",
+    "bule1/scene.json": "a78d4b4f74ea5ed90952017f167a484ce73aa39ea1a2dd8b13c225cdecc93e8c",
+    "bule1/truth.json": "d0150704498aac65fe4d6f0895f42c15b5e3ddf179a1213c96a4324d240fd187",
+    "bule1_t/raw_corners.png": "99aaf3be244b436231a86fb570c306246949d23c9e75106e864975726a4c367d",
+    "bule1_t/raw_scan_points.png": "5c534afe2ee942c3729fefa346057a45f8d6e3752798c92cecbc1019ff6e59e4",
+    "bule1_t/rim.stl": "5d33bff40ae182fdf9c70bf0d003e9e23c3bfa2330efe021fae75961da7a6cca",
+    "bule1_t/scan.stl": "e98c01c4d5a262c7363a8537e3a5e1058d9743c3461bb042b225a9dc500435c6",
+    "bule1_t/scan_scene.json": "f85021a24a1d5f5fbf58c33e74f1b2c6e983eca177da2980a1d5567aeb5ae36c",
+    "bule1_t/scan_truth.json": "4dc9c70919c69d868a7038edb0887ae5ae8c7dc33973cb6429b5fe05e1d4e168",
+    "bule1_t/scene.json": "2dface87638da19a0719b5516ed8de3f648ae99c5dc645596a993735b60455d4",
+    "bule1_t/truth.json": "db6ce317d21535abcb5c4057bba48284f37ec8395ff05620785d16fe6d5e79f4",
+    "bule1_t0/raw_corners.png": "e85127792b8ff3c9267ca15adfe1412f6b61d699768db7415ab67167d3f37f6f",
+    "bule1_t0/raw_scan_points.png": "84debb4b1e5ced5ad07cac3bfc6db790768af39282b91d8f25b4d3fe0b11c286",
+    "bule1_t0/rim.stl": "d4ff19de56ab6c46dd22b7835389f62f19d7d9ab312611577afa40141608a799",
+    "bule1_t0/scan.stl": "d1ea83c69819b0a76cfd6d64110a03a7c94c913d4a5b033a008f2e876951b68b",
+    "bule1_t0/scan_scene.json": "a0d0cdfb39d9ae6927b8fe6974cafae527be38a742510bc7fb5447f158ee244e",
+    "bule1_t0/scan_truth.json": "bfa437938ac589af79f159a8236c50f6f2133f32c78659004dbc1ee5c9a0d00d",
+    "bule1_t0/scene.json": "ef583f5066c9af541358887612f96e04aa26ec28b19f7a3dcdf6db2aa60b6ebe",
+    "bule1_t0/truth.json": "83415e79938ff31ed3b2104f4f5ee0969f52d22f4c1873c1e3f926d648d861f1",
+    "bule1_t1/raw_corners.png": "b6edf930a4b2e4eb07b44a141f862e46e0144932198646aec49357cc83e0637f",
+    "bule1_t1/raw_scan_points.png": "acbe5e63699cd9bb67ade5f290f5dffee888e7fde7cfd9a168ba27411c3271ed",
+    "bule1_t1/rim.stl": "f6932d53361f47bcdec027c1dc5997e713af400d61f726cecce03a59d0aa11b7",
+    "bule1_t1/scan.stl": "30370b80f93689a4d821183a4459730ad86bfaab34b2c6bffe8dcb3fed2a8988",
+    "bule1_t1/scan_scene.json": "4ce512fba4097b0367839319629d2a8bb01bc00a14ae76d4b7c5a22db512721a",
+    "bule1_t1/scan_truth.json": "e794b9961fcc5fa8a751aed6d614e24715876adc8f3b918b634c075c687efb3c",
+    "bule1_t1/scene.json": "ed857f81c49dedd3699485535a8239ebf247e13c17c9d082bf1b61f321e24d88",
+    "bule1_t1/truth.json": "b501daf45b7cb75833cd5ae9ee4805fc1b5458db29150fce0f5268058273a066",
+    "bule2/raw_corners.png": "128c62d386a1800da93c2570580bf21039446c1ee7f029bbf49e95c03e7a14a6",
+    "bule2/raw_scan_points.png": "a71505a8c26c076bbb47aab051a686f2539cbe0bc7c9fbe1a2ce8c825d27aea3",
+    "bule2/rim.stl": "923dcdcea1a83714bfcfa55afbba6106989d9356bdb8b83e3050b95026536ff5",
+    "bule2/scan.stl": "098d729dcc04408c5a4bd9a8ab01c216bcb5f41808d5d7c1d2f4fa7756fbefca",
+    "bule2/scan_scene.json": "20be66dab965c77fd3530dd5c36cee93e706d917ae9d9b3b24e893fedac2fcc9",
+    "bule2/scan_truth.json": "494f38ed5401d529fc9f6e55fde2b284ddb596a1db795bb7d259a4402c71505b",
+    "bule2/scene.json": "dbfdce3be7b098fee9841f49dfdd91b3bffd40be9be18bea01ff706b0d552e9b",
+    "bule2/truth.json": "c0a90b1ef1116e16eef82dee22a23c5db9de5ced36866b46acad6c8b372f5bca",
+    "bule2_t/raw_corners.png": "666ef139e481a8494556dd4c226aed551a647b394c4732c6ab9391802d6d19a7",
+    "bule2_t/raw_scan_points.png": "9d1e834bd2dc896aff9f12a4a9577ef4e43f38883484ab86bc510b4ed2c109ea",
+    "bule2_t/rim.stl": "5440f150db77b5e463a13b944017d1a2efafc16f21e07315c0690a9458afeb43",
+    "bule2_t/scan.stl": "3504e78114b51937789fa3090c9fc6bd980b466922954a59e1d33a362081b982",
+    "bule2_t/scan_scene.json": "1616315c69293608952715e569ef39a7bde2165609a5b19fd6412a9658845e00",
+    "bule2_t/scan_truth.json": "0ba99e85fef618aa008945ae2859d3b6f6d5ad994203a86ffd5fa71a16977446",
+    "bule2_t/scene.json": "0aec5bb241c121cf636c0694555f8df9a72d8fd994721d394dbad2e3736da904",
+    "bule2_t/truth.json": "367c173d6ce39487f6f64ed9dc706a8e20e60ad807e63d9d7fbd2256aaf31aa3",
+    "bule2_t0/raw_corners.png": "55dc214b7bab967941e8f189ecfbbcf1c79833eb3f2477850e6aa0eed97419d4",
+    "bule2_t0/raw_scan_points.png": "690cd50b91fbd39bc7da56f08f324cd21df112b733fa84faf88babfb9be85e52",
+    "bule2_t0/rim.stl": "7fb71c80144c8ef1594733733833f3911758464ac9e44092a34bb0082559be3b",
+    "bule2_t0/scan.stl": "b8d0ebcbbada01ec4550282b1585b641ed770c17d30c1897aa0acba9e6f2ad21",
+    "bule2_t0/scan_scene.json": "44006653b3c845aae70f2ae39cc8490d246644b25fb723f7423f4e79d7d407fe",
+    "bule2_t0/scan_truth.json": "42783e5b55e647218bd0889fcadc7461ba469d99491c6f882d6283d9c09fd351",
+    "bule2_t0/scene.json": "be8ab5c2229686ef2c1a0422970f469df9031bc93d1c2bb4fb106c9791da3322",
+    "bule2_t0/truth.json": "54914ad54f8d4cb828fc2af424b6775904887580101a41d23d4a3aab6eb2ca9f",
+    "bule2_t1/raw_corners.png": "2f38ddf20e22a9ba5abe8b933e8a852555256691815a326934557d2d03457d50",
+    "bule2_t1/raw_scan_points.png": "5ea1394a733d797eabd2dc9edd9cf75fea907fbd832a5895cf0a4bddcd6845c6",
+    "bule2_t1/rim.stl": "f5e9012c8dfcb6fcc4047417be46a82960b988069cca74c43995f0f18a08b55b",
+    "bule2_t1/scan.stl": "6a1d4ec33944d0438f25536881e5fe548500ad3615a2cf8781cbe32f0f182f8c",
+    "bule2_t1/scan_scene.json": "ef550273105b296bef931703e387ef699b38fa48e71ed87cf0a16d93ec83e7d8",
+    "bule2_t1/scan_truth.json": "1dd5e7de73eefd94f5fc6c4560cc569ed7a1271ba3bbed497075a387fedd886c",
+    "bule2_t1/scene.json": "fe35185fe53212fda32239405a67bc88fdc23fac22848cef9d9fb17aa5cf1389",
+    "bule2_t1/truth.json": "481fb42b4e3bc0063a0d7be5a2fd8ea0b6e174269f196b8e5bea92692c5a437a",
+    "bule2_t2/raw_corners.png": "896debcd928b57fa8488055b50cce11ab49bbc2ec610e26451fc26666acef1b1",
+    "bule2_t2/raw_scan_points.png": "0868fc4ef03c8ecf3e9bec5d8262f7ed84b8fc2b0cf951e8b4e76cd17b42ccdc",
+    "bule2_t2/rim.stl": "2b3885f73cdd9c645050813e094fcd0e36fbd882a93b7b5dab685298cb797bc7",
+    "bule2_t2/scan.stl": "4a3050a6b237e7df324ba342aeb1c1d08b955f34ea2afaff60b23faaa194f657",
+    "bule2_t2/scan_scene.json": "53136ad343d5e5d66d6a9860f744c84d14bb52622a9bf150ab55a5ea9ac37b3a",
+    "bule2_t2/scan_truth.json": "ed325495d0ac5fad183f5169da4c7f99677948013f70590cc646ea85beb27b8a",
+    "bule2_t2/scene.json": "01ad04767252b4dc51b0f01f51d46e653896e16d0e1dbb03e911e4aad70c2a5b",
+    "bule2_t2/truth.json": "8d32ac06831b5047f47498bf400877c16a26c4403624d92efdd64a10c6d53ffd"
+  },
+  "cases": [
+    {
+      "scene": "bule0/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            809.0,
+            654.0
+          ],
+          "expected_xyz_mm": [
+            116.11827768431365,
+            158.3120053222661,
+            107.12332836901409
+          ],
+          "actual_xyz_mm": [
+            116.11942882499287,
+            158.32500638638737,
+            107.06538475336566
+          ],
+          "error_mm": 0.059395415543302806,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            813.0,
+            858.0
+          ],
+          "expected_xyz_mm": [
+            -60.548396713130394,
+            149.8202536732449,
+            109.05218080498867
+          ],
+          "actual_xyz_mm": [
+            -60.54509618591486,
+            149.8098906052542,
+            109.09933696853358
+          ],
+          "error_mm": 0.04839411553438148,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1133.0,
+            854.0
+          ],
+          "expected_xyz_mm": [
+            -47.262072841178096,
+            -128.1841391460545,
+            114.12449511958035
+          ],
+          "actual_xyz_mm": [
+            -47.263691624069374,
+            -128.18211436367406,
+            114.09892626840252
+          ],
+          "error_mm": 0.025699929032798243,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1129.0,
+            642.0
+          ],
+          "expected_xyz_mm": [
+            132.6379137074994,
+            -119.55453910107131,
+            108.4090169860646
+          ],
+          "actual_xyz_mm": [
+            132.6373300297491,
+            -119.55626008153854,
+            108.42966560096188
+          ],
+          "error_mm": 0.02072842856226791,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            881.0,
+            694.0
+          ],
+          "expected_xyz_mm": [
+            83.23964110334269,
+            108.2128741772486,
+            31.9604723717035
+          ],
+          "actual_xyz_mm": [
+            83.23953184059144,
+            108.20587708010288,
+            31.99701831687372
+          ],
+          "error_mm": 0.03720991017457852,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            885.0,
+            810.0
+          ],
+          "expected_xyz_mm": [
+            -20.4356206505422,
+            101.50916373017797,
+            33.97600400380967
+          ],
+          "actual_xyz_mm": [
+            -20.438271929272037,
+            101.51964813496559,
+            33.92033121263496
+          ],
+          "error_mm": 0.05671341728230193,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1061.0,
+            810.0
+          ],
+          "expected_xyz_mm": [
+            -15.314081048200896,
+            -57.105727095252156,
+            36.27529112260764
+          ],
+          "actual_xyz_mm": [
+            -15.316208294055661,
+            -57.10052170202445,
+            36.228352258743215
+          ],
+          "error_mm": 0.047274498775394566,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1061.0,
+            690.0
+          ],
+          "expected_xyz_mm": [
+            90.8451312131944,
+            -53.95782228455041,
+            33.06198294312794
+          ],
+          "actual_xyz_mm": [
+            90.84533024325262,
+            -53.95451044252962,
+            33.03248574343796
+          ],
+          "error_mm": 0.029683205690847675,
+          "reprojection_error_px": 2.674227623708156e-11
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0/field_scene.json",
+      "kind": "field",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "S0",
+          "status": "hit",
+          "pixel": [
+            147.0,
+            781.0
+          ],
+          "expected_xyz_mm": [
+            -17.487089645821086,
+            823.9612610370937,
+            41.089524461641155
+          ],
+          "actual_xyz_mm": [
+            -17.476390073717113,
+            823.8359670644849,
+            41.320029204530016
+          ],
+          "error_mm": 0.26257474537655623,
+          "reprojection_error_px": 5.796914039811764e-13
+        },
+        {
+          "id": "S1",
+          "status": "hit",
+          "pixel": [
+            403.0,
+            1029.0
+          ],
+          "expected_xyz_mm": [
+            -243.6216078509546,
+            562.72739548014,
+            20.5590839112937
+          ],
+          "actual_xyz_mm": [
+            -243.6172916381976,
+            562.7160722407988,
+            20.586625359209734
+          ],
+          "error_mm": 0.03008947980696181,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "S2",
+          "status": "hit",
+          "pixel": [
+            739.0,
+            1149.0
+          ],
+          "expected_xyz_mm": [
+            -335.06108352556964,
+            230.80305544384714,
+            30.154584365015857
+          ],
+          "actual_xyz_mm": [
+            -335.08666224305034,
+            230.8349578470131,
+            30.027500320603664
+          ],
+          "error_mm": 0.13350051857532597,
+          "reprojection_error_px": 3.120989245507516e-10
+        },
+        {
+          "id": "S3",
+          "status": "hit",
+          "pixel": [
+            1043.0,
+            709.0
+          ],
+          "expected_xyz_mm": [
+            73.59914781360254,
+            -38.37800283070197,
+            33.35108844053297
+          ],
+          "actual_xyz_mm": [
+            73.59903856074398,
+            -38.37022878221515,
+            33.28625675330409
+          ],
+          "error_mm": 0.06529621302193656,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "S4",
+          "status": "hit",
+          "pixel": [
+            1379.0,
+            789.0
+          ],
+          "expected_xyz_mm": [
+            11.12389082134174,
+            -336.71476043656685,
+            27.452090400709174
+          ],
+          "actual_xyz_mm": [
+            11.126266016952114,
+            -336.7128233542431,
+            27.526100497808443
+          ],
+          "error_mm": 0.07407353315969024,
+          "reprojection_error_px": 9.374856803373542e-13
+        },
+        {
+          "id": "S5",
+          "status": "hit",
+          "pixel": [
+            1659.0,
+            1029.0
+          ],
+          "expected_xyz_mm": [
+            -185.285385999745,
+            -581.3557576007985,
+            87.53553084358153
+          ],
+          "actual_xyz_mm": [
+            -185.29529953070482,
+            -581.3669965845924,
+            87.46034696889487
+          ],
+          "error_mm": 0.07666294975873085,
+          "reprojection_error_px": 4.547473508864641e-13
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            801.9521402524101,
+            643.9685615046039
+          ],
+          "expected_xyz_mm": [
+            124.71534695550199,
+            165.08489245715936,
+            105.933481994575
+          ],
+          "actual_xyz_mm": [
+            124.71534694695237,
+            165.08489237666663,
+            105.93348234845124
+          ],
+          "error_mm": 3.630159252778521e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            807.0,
+            650.0
+          ],
+          "expected_xyz_mm": [
+            119.57116919694104,
+            160.4140497254984,
+            106.100582520427
+          ],
+          "actual_xyz_mm": [
+            119.57116918815586,
+            160.4140496337448,
+            106.10058292801904
+          ],
+          "error_mm": 4.178841579440553e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            805.674778729312,
+            866.3721174917957
+          ],
+          "expected_xyz_mm": [
+            -67.96812170528837,
+            155.88647287818134,
+            110.22651132299393
+          ],
+          "actual_xyz_mm": [
+            -67.96812152687191,
+            155.88647233744786,
+            110.2265137447313
+          ],
+          "error_mm": 2.4877775335385608e-06,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            811.0,
+            861.0
+          ],
+          "expected_xyz_mm": [
+            -63.13661172356582,
+            151.2842319956237,
+            110.17618609171723
+          ],
+          "actual_xyz_mm": [
+            -63.13661155491146,
+            151.28423147239755,
+            110.1761884599039
+          ],
+          "error_mm": 2.4311556959915753e-06,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1143.064144684871,
+            862.1088919732223
+          ],
+          "expected_xyz_mm": [
+            -53.921368269145134,
+            -136.87926723436394,
+            113.39393083748882
+          ],
+          "actual_xyz_mm": [
+            -53.92136812507655,
+            -136.8792673957931,
+            113.39393299924491
+          ],
+          "error_mm": 2.17255713633118e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1137.0,
+            857.0
+          ],
+          "expected_xyz_mm": [
+            -49.75747230031914,
+            -131.5887065045201,
+            113.24076581031795
+          ],
+          "actual_xyz_mm": [
+            -49.75747216350816,
+            -131.5887066685585,
+            113.24076793074556
+          ],
+          "error_mm": 2.1311590944174e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1138.6384188098882,
+            635.0008146392527
+          ],
+          "expected_xyz_mm": [
+            138.76210039164525,
+            -127.68084765538597,
+            109.10090150907035
+          ],
+          "actual_xyz_mm": [
+            138.76210038118992,
+            -127.68084768181006,
+            109.10090184278184
+          ],
+          "error_mm": 3.3491924461647047e-07,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1134.0,
+            639.0
+          ],
+          "expected_xyz_mm": [
+            135.26840109345733,
+            -123.81457804793521,
+            109.13090671401073
+          ],
+          "actual_xyz_mm": [
+            135.26840108265836,
+            -123.81457807758409,
+            109.13090707938102
+          ],
+          "error_mm": 3.6673030613032756e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1088
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            812.0,
+            739.0
+          ],
+          "expected_xyz_mm": [
+            43.34904908041494,
+            143.0109657397604,
+            155.22842475627425
+          ],
+          "actual_xyz_mm": [
+            43.34774462007179,
+            143.02748573110725,
+            155.15396464375846
+          ],
+          "error_mm": 0.07628184637744237,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            844.0,
+            939.0
+          ],
+          "expected_xyz_mm": [
+            -130.24653115113307,
+            121.605357830137,
+            104.99402501662786
+          ],
+          "actual_xyz_mm": [
+            -130.25686946511132,
+            121.62557273319453,
+            104.89558026701772
+          ],
+          "error_mm": 0.10102916295476908,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1160.0,
+            907.0
+          ],
+          "expected_xyz_mm": [
+            -93.71948633757796,
+            -150.6988735028187,
+            88.78809163865931
+          ],
+          "actual_xyz_mm": [
+            -93.72833878748395,
+            -150.69197848845852,
+            88.68485485540438
+          ],
+          "error_mm": 0.10384479047689579,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1128.0,
+            703.0
+          ],
+          "expected_xyz_mm": [
+            80.67357882494048,
+            -122.39234107449114,
+            136.73702290646884
+          ],
+          "actual_xyz_mm": [
+            80.67348667952787,
+            -122.39645807531132,
+            136.7865440714793
+          ],
+          "error_mm": 0.04969209162960505,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            892.0,
+            775.0
+          ],
+          "expected_xyz_mm": [
+            11.967407100376883,
+            90.80385513463614,
+            61.61710148450921
+          ],
+          "actual_xyz_mm": [
+            11.966228876199043,
+            90.81063074589119,
+            61.58061783834165
+          ],
+          "error_mm": 0.037126184260877125,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            908.0,
+            887.0
+          ],
+          "expected_xyz_mm": [
+            -88.70651375671665,
+            78.99528008884933,
+            33.4797233106907
+          ],
+          "actual_xyz_mm": [
+            -88.7049439488572,
+            78.9918492061154,
+            33.499079733796876
+          ],
+          "error_mm": 0.01972070912808986,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1084.0,
+            871.0
+          ],
+          "expected_xyz_mm": [
+            -69.70180241872184,
+            -77.52892250955688,
+            21.675748281841628
+          ],
+          "actual_xyz_mm": [
+            -69.70276483022926,
+            -77.52758431351894,
+            21.662370636796
+          ],
+          "error_mm": 0.01347881268926934,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1072.0,
+            759.0
+          ],
+          "expected_xyz_mm": [
+            30.39501357060723,
+            -67.13590058470119,
+            49.73786105845109
+          ],
+          "actual_xyz_mm": [
+            30.396532377524768,
+            -67.14296157418518,
+            49.80403179047332
+          ],
+          "error_mm": 0.06656372978810174,
+          "reprojection_error_px": 1.9061228305565194e-10
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            804.002529658039,
+            731.9289657009015
+          ],
+          "expected_xyz_mm": [
+            49.16117413876334,
+            149.72698397835745,
+            156.84691947227043
+          ],
+          "actual_xyz_mm": [
+            49.16117410589197,
+            149.72698448907443,
+            156.84691720739787
+          ],
+          "error_mm": 2.321973316174553e-06,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            810.0,
+            738.0
+          ],
+          "expected_xyz_mm": [
+            44.14231371488447,
+            144.81696448993574,
+            154.99068175032403
+          ],
+          "actual_xyz_mm": [
+            44.14231367852278,
+            144.81696496330454,
+            154.9906796249739
+          ],
+          "error_mm": 2.177731249168611e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            833.821933461603,
+            943.8611909927445
+          ],
+          "expected_xyz_mm": [
+            -134.83059813810002,
+            130.47226594965713,
+            105.24914651858467
+          ],
+          "actual_xyz_mm": [
+            -134.8305979404796,
+            130.47226556342557,
+            105.24914835916745
+          ],
+          "error_mm": 1.891024491402184e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            839.0,
+            940.0
+          ],
+          "expected_xyz_mm": [
+            -131.22142197359676,
+            125.8557297986249,
+            105.75013955752456
+          ],
+          "actual_xyz_mm": [
+            -131.22142178415393,
+            125.85572942615853,
+            105.75014135206482
+          ],
+          "error_mm": 1.842551086451665e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1170.0636024953542,
+            913.0090361081695
+          ],
+          "expected_xyz_mm": [
+            -98.90801847174184,
+            -159.286143631954,
+            85.28232939139139
+          ],
+          "actual_xyz_mm": [
+            -98.90801819077456,
+            -159.28614383051166,
+            85.28233257435605
+          ],
+          "error_mm": 3.201504615226585e-06,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1164.0,
+            909.0
+          ],
+          "expected_xyz_mm": [
+            -95.50209268704133,
+            -154.05656099613606,
+            86.73622545986314
+          ],
+          "actual_xyz_mm": [
+            -95.50209241759856,
+            -154.0565611984745,
+            86.73622857025642
+          ],
+          "error_mm": 3.1285917924113106e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1149.1006520901449,
+            698.2809990349617
+          ],
+          "expected_xyz_mm": [
+            85.08375380512149,
+            -140.03142560325367,
+            136.88010234507715
+          ],
+          "actual_xyz_mm": [
+            85.08375377544664,
+            -140.031426133962,
+            136.8801095211842
+          ],
+          "error_mm": 7.195765732381201e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1142.0,
+            704.0
+          ],
+          "expected_xyz_mm": [
+            80.141294807008,
+            -134.136601932611,
+            136.15031956337998
+          ],
+          "actual_xyz_mm": [
+            80.14129479607354,
+            -134.13660246209523,
+            136.15032644321857
+          ],
+          "error_mm": 6.9001921847002125e-06,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1124
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t0/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            814.0,
+            649.0
+          ],
+          "expected_xyz_mm": [
+            120.74311866523469,
+            155.93351333909084,
+            98.38686157805081
+          ],
+          "actual_xyz_mm": [
+            120.74509234197681,
+            155.95338520113012,
+            98.29739216788093
+          ],
+          "error_mm": 0.09167094227146037,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            806.0,
+            825.0
+          ],
+          "expected_xyz_mm": [
+            -32.628073944347605,
+            158.69218415555818,
+            100.19054848014666
+          ],
+          "actual_xyz_mm": [
+            -32.63025040050214,
+            158.7009771523516,
+            100.15127711041158
+          ],
+          "error_mm": 0.0403025338517436,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1106.0,
+            865.0
+          ],
+          "expected_xyz_mm": [
+            -52.97012451545104,
+            -111.26819016130685,
+            178.4107668655307
+          ],
+          "actual_xyz_mm": [
+            -52.96702543794709,
+            -111.27229098855275,
+            178.45597017383443
+          ],
+          "error_mm": 0.045494616682408354,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1114.0,
+            649.0
+          ],
+          "expected_xyz_mm": [
+            124.72946657554733,
+            -112.81262148610068,
+            174.34842220955994
+          ],
+          "actual_xyz_mm": [
+            124.73078052424599,
+            -112.80791458044962,
+            174.29594454023425
+          ],
+          "error_mm": 0.05270471705500243,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            878.0,
+            693.0
+          ],
+          "expected_xyz_mm": [
+            84.06686410590866,
+            110.94917831838508,
+            32.074103778315724
+          ],
+          "actual_xyz_mm": [
+            84.06665236658189,
+            110.93724379888093,
+            32.13601961938292
+          ],
+          "error_mm": 0.06305591934462539,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            878.0,
+            809.0
+          ],
+          "expected_xyz_mm": [
+            -19.709173758055677,
+            107.7541292245241,
+            34.760356524931396
+          ],
+          "actual_xyz_mm": [
+            -19.704502293216738,
+            107.73522370423646,
+            34.859073443282
+          ],
+          "error_mm": 0.10061943773311328,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1042.0,
+            817.0
+          ],
+          "expected_xyz_mm": [
+            -19.968073362235764,
+            -45.43789553288483,
+            79.03391628308907
+          ],
+          "actual_xyz_mm": [
+            -19.97571719881365,
+            -45.41911655393571,
+            78.87627024849802
+          ],
+          "error_mm": 0.15894448876977332,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1046.0,
+            693.0
+          ],
+          "expected_xyz_mm": [
+            87.62231987911187,
+            -45.77906704120727,
+            76.24362592788131
+          ],
+          "actual_xyz_mm": [
+            87.62214274225528,
+            -45.783057212283836,
+            76.27721716577645
+          ],
+          "error_mm": 0.03382785990886752,
+          "reprojection_error_px": 2.984144145649836e-12
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t0/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            808.8639210551544,
+            637.0207417507149
+          ],
+          "expected_xyz_mm": [
+            131.1405839692593,
+            161.28394746757266,
+            96.24010399452254
+          ],
+          "actual_xyz_mm": [
+            131.1405839712035,
+            161.28394748356627,
+            96.24010392326
+          ],
+          "error_mm": 7.306111242347255e-08,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            813.0,
+            642.0
+          ],
+          "expected_xyz_mm": [
+            126.84319920038838,
+            157.1912733689478,
+            97.49866273991393
+          ],
+          "actual_xyz_mm": [
+            126.84319920322613,
+            157.19127339407302,
+            97.4986626269958
+          ],
+          "error_mm": 1.1571444792436804e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            801.7842158901956,
+            859.0115208422638
+          ],
+          "expected_xyz_mm": [
+            -62.41640880106375,
+            161.75838821777393,
+            100.14177840401749
+          ],
+          "actual_xyz_mm": [
+            -62.41640915458515,
+            161.75838934673777,
+            100.14177338891977
+          ],
+          "error_mm": 5.152741194377609e-06,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            808.0,
+            855.0
+          ],
+          "expected_xyz_mm": [
+            -58.60796842814956,
+            155.94598410528835,
+            101.72244590425817
+          ],
+          "actual_xyz_mm": [
+            -58.607968758741706,
+            155.9459851765015,
+            101.7224410866334
+          ],
+          "error_mm": 4.946341799917422e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1113.822604889528,
+            875.759876333572
+          ],
+          "expected_xyz_mm": [
+            -61.49154596126219,
+            -118.1038036438768,
+            180.05501709238456
+          ],
+          "actual_xyz_mm": [
+            -61.49154598543619,
+            -118.10380361499399,
+            180.0550167611041
+          ],
+          "error_mm": 3.33414670723914e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1109.0,
+            870.0
+          ],
+          "expected_xyz_mm": [
+            -56.97905017826373,
+            -113.8852782218191,
+            178.75602670926196
+          ],
+          "actual_xyz_mm": [
+            -56.979050201171745,
+            -113.88527819280634,
+            178.75602638454018
+          ],
+          "error_mm": 3.2681914463847404e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1121.018707463564,
+            640.1860099121318
+          ],
+          "expected_xyz_mm": [
+            132.06544680906086,
+            -118.57825173011813,
+            176.15334477816464
+          ],
+          "actual_xyz_mm": [
+            132.0654468088329,
+            -118.57825173080236,
+            176.15334478605163
+          ],
+          "error_mm": 7.919902641510856e-09,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1117.0,
+            645.0
+          ],
+          "expected_xyz_mm": [
+            128.05377667839514,
+            -115.28939441703648,
+            175.2976762306389
+          ],
+          "actual_xyz_mm": [
+            128.0537766783961,
+            -115.2893944170337,
+            175.29767623060764
+          ],
+          "error_mm": 3.140132342695473e-11,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1924
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t1/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            791.0,
+            822.0
+          ],
+          "expected_xyz_mm": [
+            -30.41884551482861,
+            171.93632545129609,
+            101.08212171072104
+          ],
+          "actual_xyz_mm": [
+            -30.42307404594051,
+            171.95425459344224,
+            101.00434162899742
+          ],
+          "error_mm": 0.07993169412938765,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            899.0,
+            966.0
+          ],
+          "expected_xyz_mm": [
+            -152.15010680859282,
+            73.2606817665887,
+            101.21337854924579
+          ],
+          "actual_xyz_mm": [
+            -152.17088705945213,
+            73.29303703109538,
+            101.03410217827401
+          ],
+          "error_mm": 0.18335402683301777,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1139.0,
+            782.0
+          ],
+          "expected_xyz_mm": [
+            15.973894788121349,
+            -136.40038514741843,
+            175.70271749454912
+          ],
+          "actual_xyz_mm": [
+            15.975404792563513,
+            -136.40402641988658,
+            175.74974574802334
+          ],
+          "error_mm": 0.047193173271549246,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1003.0,
+            606.0
+          ],
+          "expected_xyz_mm": [
+            158.24411591158696,
+            -19.595050502624407,
+            173.42524565828307
+          ],
+          "actual_xyz_mm": [
+            158.24304647871386,
+            -19.598511787368743,
+            173.45023159102698
+          ],
+          "error_mm": 0.025247198138293583,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            875.0,
+            786.0
+          ],
+          "expected_xyz_mm": [
+            1.0005194311283583,
+            109.92203045104091,
+            40.36246042384233
+          ],
+          "actual_xyz_mm": [
+            1.0041785052875092,
+            109.90308934903327,
+            40.46053486421718
+          ],
+          "error_mm": 0.09995373941882571,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            939.0,
+            890.0
+          ],
+          "expected_xyz_mm": [
+            -89.98206079153309,
+            50.09167058771061,
+            38.07419648224541
+          ],
+          "actual_xyz_mm": [
+            -89.98698187384481,
+            50.10150321824223,
+            38.01410330776244
+          ],
+          "error_mm": 0.06109081186014022,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1059.0,
+            786.0
+          ],
+          "expected_xyz_mm": [
+            7.3327057592696425,
+            -59.466571323133145,
+            78.22133914080628
+          ],
+          "actual_xyz_mm": [
+            7.3338718357638335,
+            -59.470318427105774,
+            78.2547761870963
+          ],
+          "error_mm": 0.03366654997431148,
+          "reprojection_error_px": 1.3891789887369006e-09
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            987.0,
+            686.0
+          ],
+          "expected_xyz_mm": [
+            92.40698811437828,
+            5.932914878454061,
+            77.32332813990797
+          ],
+          "actual_xyz_mm": [
+            92.40744386251637,
+            5.9414874763872945,
+            77.26409296914204
+          ],
+          "error_mm": 0.05985401070403885,
+          "reprojection_error_px": 7.58510444924281e-10
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t1/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            769.4513776099247,
+            801.1721439670737
+          ],
+          "expected_xyz_mm": [
+            -12.991615578534152,
+            192.17893719726572,
+            98.90598714182579
+          ],
+          "actual_xyz_mm": [
+            -12.991615624856557,
+            192.1789374420418,
+            98.90598612336102
+          ],
+          "error_mm": 1.048490148277484e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            781.0,
+            808.0
+          ],
+          "expected_xyz_mm": [
+            -18.546097300265657,
+            181.3418209557147,
+            100.35037117632055
+          ],
+          "actual_xyz_mm": [
+            -18.546097345917968,
+            181.34182117775822,
+            100.35037023159862
+          ],
+          "error_mm": 9.715384657774003e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            902.1742858393926,
+            976.9760375533706
+          ],
+          "expected_xyz_mm": [
+            -161.64238754753973,
+            70.31980186014721,
+            100.79667203005442
+          ],
+          "actual_xyz_mm": [
+            -161.64238750153527,
+            70.31980179192807,
+            100.79667241125814
+          ],
+          "error_mm": 3.899827386809031e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            902.0,
+            971.0
+          ],
+          "expected_xyz_mm": [
+            -156.3410970200469,
+            70.44091873515964,
+            101.65284308735932
+          ],
+          "actual_xyz_mm": [
+            -156.34109697930646,
+            70.44091867335311,
+            101.65284343246273
+          ],
+          "error_mm": 3.5295353663725095e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1150.4220962997438,
+            781.6252782009072
+          ],
+          "expected_xyz_mm": [
+            16.621390939061776,
+            -145.9425010292156,
+            177.75590944548276
+          ],
+          "actual_xyz_mm": [
+            16.62139093597,
+            -145.94250102217114,
+            177.7559093482295
+          ],
+          "error_mm": 9.75570640760778e-08,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1144.0,
+            781.0
+          ],
+          "expected_xyz_mm": [
+            16.944761023997756,
+            -140.5650154251433,
+            176.63413430346623
+          ],
+          "actual_xyz_mm": [
+            16.944761021399657,
+            -140.56501541895943,
+            176.63413422125439
+          ],
+          "error_mm": 8.248501043780597e-08,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1008.1979880452993,
+            597.4896080526581
+          ],
+          "expected_xyz_mm": [
+            165.27216290806734,
+            -24.08336569209706,
+            175.86522455725412
+          ],
+          "actual_xyz_mm": [
+            165.2721626564797,
+            -24.08336643231343,
+            175.86522998386454
+          ],
+          "error_mm": 5.482637795771054e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1007.0,
+            603.0
+          ],
+          "expected_xyz_mm": [
+            160.73404726234395,
+            -23.071223952982848,
+            174.88836912155875
+          ],
+          "actual_xyz_mm": [
+            160.73404703098922,
+            -23.071224673384332,
+            174.88837438508932
+          ],
+          "error_mm": 5.317636443899226e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1804
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t2/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            838.0,
+            721.0
+          ],
+          "expected_xyz_mm": [
+            59.35553437137742,
+            116.63579483362065,
+            175.75015029077792
+          ],
+          "actual_xyz_mm": [
+            59.35511274016117,
+            116.6453329253002,
+            175.70479567419645
+          ],
+          "error_mm": 0.04634861606372646,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            1038.0,
+            973.0
+          ],
+          "expected_xyz_mm": [
+            -153.19273842108979,
+            -48.22256871045108,
+            101.85191387215647
+          ],
+          "actual_xyz_mm": [
+            -153.22970137151938,
+            -48.18477750324485,
+            101.53457269164517
+          ],
+          "error_mm": 0.3217139410949954,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1194.0,
+            881.0
+          ],
+          "expected_xyz_mm": [
+            -69.50334027598105,
+            -179.90880185326876,
+            100.53121490798003
+          ],
+          "actual_xyz_mm": [
+            -69.51251468946994,
+            -179.9023201231609,
+            100.40746157876355
+          ],
+          "error_mm": 0.12426209872772825,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1026.0,
+            609.0
+          ],
+          "expected_xyz_mm": [
+            156.09413451438706,
+            -39.04254085031352,
+            174.87921472306803
+          ],
+          "actual_xyz_mm": [
+            156.0954874200289,
+            -39.03835082733134,
+            174.8465999826994
+          ],
+          "error_mm": 0.03291060521444245,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            918.0,
+            757.0
+          ],
+          "expected_xyz_mm": [
+            28.988182168246553,
+            64.51475205256943,
+            81.28226898097381
+          ],
+          "actual_xyz_mm": [
+            28.987892342926283,
+            64.51684166701698,
+            81.27027271295682
+          ],
+          "error_mm": 0.012180350306580325,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            1030.0,
+            933.0
+          ],
+          "expected_xyz_mm": [
+            -125.98585349938948,
+            -31.65539061818664,
+            30.797574422281524
+          ],
+          "actual_xyz_mm": [
+            -125.92466198679412,
+            -31.731325910282322,
+            31.414708556660713
+          ],
+          "error_mm": 0.6247920530987209,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1130.0,
+            841.0
+          ],
+          "expected_xyz_mm": [
+            -40.701929571768964,
+            -119.18420742878119,
+            37.85017998456756
+          ],
+          "actual_xyz_mm": [
+            -40.70068759438164,
+            -119.18594710139091,
+            37.871740766689726
+          ],
+          "error_mm": 0.021666478586496254,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1022.0,
+            693.0
+          ],
+          "expected_xyz_mm": [
+            87.065555427571,
+            -25.505046281703258,
+            81.81164216666765
+          ],
+          "actual_xyz_mm": [
+            87.06614352145986,
+            -25.4898813215554,
+            81.69432304644023
+          ],
+          "error_mm": 0.11829665186151418,
+          "reprojection_error_px": 7.068725406820619e-12
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_t2/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            830.1483824749228,
+            717.6880539342665
+          ],
+          "expected_xyz_mm": [
+            61.95869086963371,
+            123.0074127657926,
+            177.62031786788089
+          ],
+          "actual_xyz_mm": [
+            61.95869086026968,
+            123.00741301804875,
+            177.62031668858356
+          ],
+          "error_mm": 1.2060112115811405e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            836.0,
+            720.0
+          ],
+          "expected_xyz_mm": [
+            60.15155470355853,
+            118.21069962109436,
+            176.4725919761404
+          ],
+          "actual_xyz_mm": [
+            60.1515546936559,
+            118.21069985652636,
+            176.47259086168626
+          ],
+          "error_mm": 1.1390936348285664e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            1012.6235426549623,
+            997.6617470648696
+          ],
+          "expected_xyz_mm": [
+            -175.66785743427943,
+            -26.532901510644137,
+            99.90577571069616
+          ],
+          "actual_xyz_mm": [
+            -175.6678573302003,
+            -26.532901616528132,
+            99.90577652562179
+          ],
+          "error_mm": 8.283403074082871e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            1017.0,
+            990.0
+          ],
+          "expected_xyz_mm": [
+            -168.7406697315309,
+            -30.295344510230308,
+            100.93571855689402
+          ],
+          "actual_xyz_mm": [
+            -168.74066962246394,
+            -30.295344622646326,
+            100.93571943448498
+          ],
+          "error_mm": 8.914588374378158e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1204.6222724712675,
+            885.415410018204
+          ],
+          "expected_xyz_mm": [
+            -73.10065712935959,
+            -189.00166472266395,
+            98.91425841833757
+          ],
+          "actual_xyz_mm": [
+            -73.1006568742479,
+            -189.0016648834494,
+            98.91426178195438
+          ],
+          "error_mm": 3.3771070452125988e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1198.0,
+            885.0
+          ],
+          "expected_xyz_mm": [
+            -72.8618889587219,
+            -183.38349415371323,
+            99.82417447239482
+          ],
+          "actual_xyz_mm": [
+            -72.86188871042836,
+            -183.38349431975647,
+            99.82417774982845
+          ],
+          "error_mm": 3.2910167533753995e-06,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1026.5017803248224,
+            598.720108794761
+          ],
+          "expected_xyz_mm": [
+            164.52589117455358,
+            -39.46135044622724,
+            176.6288005755223
+          ],
+          "actual_xyz_mm": [
+            164.52589119024384,
+            -39.46135040242819,
+            176.62880023434127
+          ],
+          "error_mm": 3.443385409245947e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1026.0,
+            606.0
+          ],
+          "expected_xyz_mm": [
+            158.5569376157317,
+            -39.03304175906541,
+            175.31328711001424
+          ],
+          "actual_xyz_mm": [
+            158.55693762838655,
+            -39.03304172108674,
+            175.31328681448653
+          ],
+          "error_mm": 2.982266817533204e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1320
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_tt/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            875.0,
+            642.0
+          ],
+          "expected_xyz_mm": [
+            127.60597398843063,
+            99.09530457325378,
+            113.32226164492982
+          ],
+          "actual_xyz_mm": [
+            127.60566773375689,
+            99.0929710077618,
+            113.33422139090018
+          ],
+          "error_mm": 0.012189128086375072,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            887.0,
+            962.0
+          ],
+          "expected_xyz_mm": [
+            -148.4881588649274,
+            82.89836869422545,
+            106.65771144489983
+          ],
+          "actual_xyz_mm": [
+            -148.4827816472798,
+            82.88964903119115,
+            106.70464007746583
+          ],
+          "error_mm": 0.04803377507104226,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1091.0,
+            962.0
+          ],
+          "expected_xyz_mm": [
+            -141.5677934953025,
+            -94.01772544092216,
+            105.16675692193976
+          ],
+          "actual_xyz_mm": [
+            -141.57485377041408,
+            -94.01159543622128,
+            105.10295126217724
+          ],
+          "error_mm": 0.06448710460250641,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1083.0,
+            634.0
+          ],
+          "expected_xyz_mm": [
+            138.34585679026068,
+            -80.73210554595941,
+            115.08202830219255
+          ],
+          "actual_xyz_mm": [
+            138.34641155449395,
+            -80.73028085071942,
+            115.06436972575736
+          ],
+          "error_mm": 0.01776126678452298,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            923.0,
+            710.0
+          ],
+          "expected_xyz_mm": [
+            69.91549212095804,
+            69.0442578455384,
+            35.61833913191728
+          ],
+          "actual_xyz_mm": [
+            69.91575282184678,
+            69.03139146497703,
+            35.692883944743386
+          ],
+          "error_mm": 0.07564747737355272,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            931.0,
+            890.0
+          ],
+          "expected_xyz_mm": [
+            -90.76205942598028,
+            58.36094855165975,
+            31.79965349151803
+          ],
+          "actual_xyz_mm": [
+            -90.75872827341233,
+            58.35416829274311,
+            31.840219330348035
+          ],
+          "error_mm": 0.04126324961015131,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1047.0,
+            886.0
+          ],
+          "expected_xyz_mm": [
+            -83.42789472355454,
+            -45.91736741659386,
+            32.018583158365935
+          ],
+          "actual_xyz_mm": [
+            -83.42719417990253,
+            -45.91841082747452,
+            32.027565503999824
+          ],
+          "error_mm": 0.009069840172841848,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1039.0,
+            706.0
+          ],
+          "expected_xyz_mm": [
+            76.16736345977104,
+            -35.17466275364083,
+            36.94594478486643
+          ],
+          "actual_xyz_mm": [
+            76.16735869308148,
+            -35.173264345184485,
+            36.934452717805684
+          ],
+          "error_mm": 0.011576837835122738,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule0_tt/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            868.0029951050715,
+            632.8184039011654
+          ],
+          "expected_xyz_mm": [
+            135.356208248876,
+            105.27108348492527,
+            114.2041981883649
+          ],
+          "actual_xyz_mm": [
+            135.3562083414607,
+            105.2710841025163,
+            114.20419506874885
+          ],
+          "error_mm": 3.181508278655437e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            873.0,
+            638.0
+          ],
+          "expected_xyz_mm": [
+            130.99139460555466,
+            100.79410999128021,
+            114.07836694818707
+          ],
+          "actual_xyz_mm": [
+            130.9913946896526,
+            100.79411059067615,
+            114.07836388502274
+          ],
+          "error_mm": 3.122390697153212e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            879.2151098714305,
+            971.2498939945024
+          ],
+          "expected_xyz_mm": [
+            -156.9239996256452,
+            89.72683946786572,
+            105.78406888092354
+          ],
+          "actual_xyz_mm": [
+            -156.92399967079683,
+            89.72683953991533,
+            105.78406850020546
+          ],
+          "error_mm": 3.900975160741645e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            885.0,
+            966.0
+          ],
+          "expected_xyz_mm": [
+            -152.12403595981954,
+            84.71401163002923,
+            105.92223915753425
+          ],
+          "actual_xyz_mm": [
+            -152.12403601403773,
+            84.71401171717255,
+            105.92223869082497
+          ],
+          "error_mm": 4.778609875563326e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1100.635699896854,
+            968.4655186919651
+          ],
+          "expected_xyz_mm": [
+            -146.70765676561763,
+            -102.52931587590479,
+            106.07439400655494
+          ],
+          "actual_xyz_mm": [
+            -146.70765698916514,
+            -102.5293156949699,
+            106.07439203583169
+          ],
+          "error_mm": 1.991597610499893e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1096.0,
+            965.0
+          ],
+          "expected_xyz_mm": [
+            -143.87250967046452,
+            -98.47625967097463,
+            106.15615088703339
+          ],
+          "actual_xyz_mm": [
+            -143.87250989078277,
+            -98.47625948632316,
+            106.15614891993444
+          ],
+          "error_mm": 1.9879926015750736e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1090.606553670307,
+            625.6931387950893
+          ],
+          "expected_xyz_mm": [
+            145.5725511089036,
+            -86.98507185884523,
+            114.49452331399652
+          ],
+          "actual_xyz_mm": [
+            145.5725510051393,
+            -86.98507215665484,
+            114.49452628855963
+          ],
+          "error_mm": 2.9912344013527346e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1085.0,
+            631.0
+          ],
+          "expected_xyz_mm": [
+            140.95789378978202,
+            -82.3002474365154,
+            114.36168442472967
+          ],
+          "actual_xyz_mm": [
+            140.95789370046822,
+            -82.30024771790933,
+            114.3616871701176
+          ],
+          "error_mm": 2.761216106703838e-06,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1028
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            856.0,
+            678.0
+          ],
+          "expected_xyz_mm": [
+            96.39255330388218,
+            118.28661600135442,
+            96.7271116520504
+          ],
+          "actual_xyz_mm": [
+            96.39218182390599,
+            118.27891542628181,
+            96.76508695599281
+          ],
+          "error_mm": 0.03874997501083721,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            852.0,
+            858.0
+          ],
+          "expected_xyz_mm": [
+            -59.71071496967124,
+            116.53299803950756,
+            103.21551133266964
+          ],
+          "actual_xyz_mm": [
+            -59.713882381100746,
+            116.5422600763244,
+            103.16981181277605
+          ],
+          "error_mm": 0.04673610959060129,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1116.0,
+            854.0
+          ],
+          "expected_xyz_mm": [
+            -48.2177789098321,
+            -113.04710613144441,
+            106.47815669146857
+          ],
+          "actual_xyz_mm": [
+            -48.21878774398032,
+            -113.0457281985953,
+            106.4622470722607
+          ],
+          "error_mm": 0.016001013362123638,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1112.0,
+            674.0
+          ],
+          "expected_xyz_mm": [
+            105.19572364374253,
+            -104.84654158829159,
+            98.53825953702304
+          ],
+          "actual_xyz_mm": [
+            105.19571209555654,
+            -104.84662856143629,
+            98.5391808133831
+          ],
+          "error_mm": 0.0009254446607468034,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            912.0,
+            718.0
+          ],
+          "expected_xyz_mm": [
+            62.49272102489184,
+            79.52603829039573,
+            31.588558061896414
+          ],
+          "actual_xyz_mm": [
+            62.49237042131713,
+            79.53478779164982,
+            31.53924093891692
+          ],
+          "error_mm": 0.050088474862352655,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            912.0,
+            818.0
+          ],
+          "expected_xyz_mm": [
+            -26.732220302134472,
+            76.59080795965154,
+            35.20472502833196
+          ],
+          "actual_xyz_mm": [
+            -26.73392616431517,
+            76.59674457468125,
+            35.17105953535048
+          ],
+          "error_mm": 0.034227456544073054,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1060.0,
+            818.0
+          ],
+          "expected_xyz_mm": [
+            -22.40865824483213,
+            -56.437221895359514,
+            36.58603121345947
+          ],
+          "actual_xyz_mm": [
+            -22.411432901868206,
+            -56.43087385969792,
+            36.52897316942824
+          ],
+          "error_mm": 0.05747709689170552,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1060.0,
+            718.0
+          ],
+          "expected_xyz_mm": [
+            66.01923586589282,
+            -53.6547311443825,
+            32.52152579478755
+          ],
+          "actual_xyz_mm": [
+            66.01924695613148,
+            -53.654959502563145,
+            32.5235585177069
+          ],
+          "error_mm": 0.002045539762244013,
+          "reprojection_error_px": 4.547473508864641e-13
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            846.8054151284805,
+            672.116082013487
+          ],
+          "expected_xyz_mm": [
+            101.32234100781753,
+            126.71972458515614,
+            96.02636355795107
+          ],
+          "actual_xyz_mm": [
+            101.32234104401465,
+            126.71972519721648,
+            96.02636060075513
+          ],
+          "error_mm": 3.0200887313755164e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            852.0,
+            677.0
+          ],
+          "expected_xyz_mm": [
+            97.18188118816019,
+            121.94580046265042,
+            96.27932431820545
+          ],
+          "actual_xyz_mm": [
+            97.18188121718055,
+            121.9458010474158,
+            96.27932145999651
+          ],
+          "error_mm": 2.91755909832454e-06,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            845.780027593416,
+            863.9238300646597
+          ],
+          "expected_xyz_mm": [
+            -65.01667862410842,
+            121.80764807653611,
+            103.71297482011119
+          ],
+          "actual_xyz_mm": [
+            -65.01667857951892,
+            121.80764794928572,
+            103.71297543996423
+          ],
+          "error_mm": 6.343490173502978e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            850.0,
+            859.0
+          ],
+          "expected_xyz_mm": [
+            -60.61821786144962,
+            118.21009148412838,
+            103.5591031981944
+          ],
+          "actual_xyz_mm": [
+            -60.61821782428359,
+            118.21009137564477,
+            103.55910373140692
+          ],
+          "error_mm": 5.454040655006369e-07,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1122.7602652207045,
+            865.4207223252866
+          ],
+          "expected_xyz_mm": [
+            -57.77035827729922,
+            -119.10155748161591,
+            106.57266783913656
+          ],
+          "actual_xyz_mm": [
+            -57.770358212018145,
+            -119.10155756128317,
+            106.57266879402142
+          ],
+          "error_mm": 9.604236579113392e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1118.0,
+            860.0
+          ],
+          "expected_xyz_mm": [
+            -53.294428056871126,
+            -114.88258401548921,
+            106.31168839835959
+          ],
+          "actual_xyz_mm": [
+            -53.29442800068915,
+            -114.88258408822485,
+            106.31168924847923
+          ],
+          "error_mm": 8.550732584316514e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1122.9444603619659,
+            670.3188496870059
+          ],
+          "expected_xyz_mm": [
+            108.56866135462673,
+            -114.18948097299585,
+            98.88605657697622
+          ],
+          "actual_xyz_mm": [
+            108.56866139738325,
+            -114.18948074310362,
+            98.88605389095555
+          ],
+          "error_mm": 2.6961798106629243e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1119.0,
+            675.0
+          ],
+          "expected_xyz_mm": [
+            104.48121690539264,
+            -110.92117168952606,
+            99.03003972934675
+          ],
+          "actual_xyz_mm": [
+            104.48121694144581,
+            -110.9211714624907,
+            99.03003712709142
+          ],
+          "error_mm": 2.612389273508948e-06,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 900
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            885.0,
+            676.0
+          ],
+          "expected_xyz_mm": [
+            98.69626629080535,
+            92.00042747139004,
+            100.4169419099154
+          ],
+          "actual_xyz_mm": [
+            98.69596773665855,
+            91.99524267366081,
+            100.44423836564026
+          ],
+          "error_mm": 0.027786107269841463,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            901.0,
+            936.0
+          ],
+          "expected_xyz_mm": [
+            -126.05376290958132,
+            72.24533746355543,
+            100.48389191219714
+          ],
+          "actual_xyz_mm": [
+            -126.05983407584066,
+            72.25595759006417,
+            100.42485190172218
+          ],
+          "error_mm": 0.060294021127250984,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1077.0,
+            932.0
+          ],
+          "expected_xyz_mm": [
+            -116.6086979621849,
+            -80.90615064849395,
+            101.46154766356761
+          ],
+          "actual_xyz_mm": [
+            -116.60972509817462,
+            -80.90507271203838,
+            101.45102260718538
+          ],
+          "error_mm": 0.010629852642104394,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1061.0,
+            664.0
+          ],
+          "expected_xyz_mm": [
+            112.6194659233436,
+            -61.22827771812018,
+            102.98800370065328
+          ],
+          "actual_xyz_mm": [
+            112.61939050095654,
+            -61.22874707015634,
+            102.99217251776432
+          ],
+          "error_mm": 0.004195833168225809,
+          "reprojection_error_px": 7.991840955599064e-10
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            929.0,
+            732.0
+          ],
+          "expected_xyz_mm": [
+            50.42739456367741,
+            63.44673517716166,
+            33.61597010679194
+          ],
+          "actual_xyz_mm": [
+            50.42773476409838,
+            63.442314250862495,
+            33.64200258928659
+          ],
+          "error_mm": 0.026407394239177352,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            937.0,
+            876.0
+          ],
+          "expected_xyz_mm": [
+            -77.87521296599574,
+            52.907079945009386,
+            33.81500537929823
+          ],
+          "actual_xyz_mm": [
+            -77.86732262641883,
+            52.88992824596854,
+            33.91921634266305
+          ],
+          "error_mm": 0.1059073327208784,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1037.0,
+            872.0
+          ],
+          "expected_xyz_mm": [
+            -71.11056322338622,
+            -36.93386760613187,
+            34.37139822641622
+          ],
+          "actual_xyz_mm": [
+            -71.11201938694965,
+            -36.931428847990574,
+            34.35118988452284
+          ],
+          "error_mm": 0.02040698497267352,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1029.0,
+            724.0
+          ],
+          "expected_xyz_mm": [
+            59.98093659531524,
+            -26.397623772314837,
+            34.752593553751964
+          ],
+          "actual_xyz_mm": [
+            59.98045862771861,
+            -26.39042384693152,
+            34.69538417635805
+          ],
+          "error_mm": 0.05766264163519077,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            877.991139716016,
+            668.0579861446041
+          ],
+          "expected_xyz_mm": [
+            105.4208234204449,
+            98.28313058547468,
+            100.80899551287052
+          ],
+          "actual_xyz_mm": [
+            105.42082343800651,
+            98.2831308219176,
+            100.80899428838897
+          ],
+          "error_mm": 1.247224410558158e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            883.0,
+            672.0
+          ],
+          "expected_xyz_mm": [
+            102.11125767735018,
+            93.77308589200584,
+            100.84286309992422
+          ],
+          "actual_xyz_mm": [
+            102.11125769233145,
+            93.77308611765064,
+            100.84286191741941
+          ],
+          "error_mm": 1.203934226989168e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            894.4117231569625,
+            945.7695563647935
+          ],
+          "expected_xyz_mm": [
+            -134.8270562259836,
+            77.91146146648498,
+            100.11228851450346
+          ],
+          "actual_xyz_mm": [
+            -134.82705657385247,
+            77.91146206008034,
+            100.11228526605913
+          ],
+          "error_mm": 3.320505800079828e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            900.0,
+            940.0
+          ],
+          "expected_xyz_mm": [
+            -129.5991802499616,
+            73.09735298103567,
+            100.18147880068227
+          ],
+          "actual_xyz_mm": [
+            -129.59918057567612,
+            73.09735354330016,
+            100.1814756822816
+          ],
+          "error_mm": 3.1853813031249836e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1086.2078283694013,
+            937.1205635226663
+          ],
+          "expected_xyz_mm": [
+            -120.67943649064965,
+            -88.9952227404928,
+            101.8809245594191
+          ],
+          "actual_xyz_mm": [
+            -120.67943652888066,
+            -88.99522270285948,
+            101.88092417721214
+          ],
+          "error_mm": 3.859534166630683e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1082.0,
+            932.0
+          ],
+          "expected_xyz_mm": [
+            -116.41174990646725,
+            -85.25206986512055,
+            101.85855165864996
+          ],
+          "actual_xyz_mm": [
+            -116.41174994576065,
+            -85.2520698248282,
+            101.85855125715334
+          ],
+          "error_mm": 4.054219789061736e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1069.8507123376605,
+            656.0993198170095
+          ],
+          "expected_xyz_mm": [
+            119.56845078511915,
+            -68.62355362120744,
+            102.57763158655621
+          ],
+          "actual_xyz_mm": [
+            119.56845074627233,
+            -68.62355380673996,
+            102.57763330022748
+          ],
+          "error_mm": 1.7241231412416766e-06,
+          "reprojection_error_px": 2.5520871152486824e-09
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1065.0,
+            661.0
+          ],
+          "expected_xyz_mm": [
+            115.27740515848387,
+            -64.55216497622186,
+            102.51960727975688
+          ],
+          "actual_xyz_mm": [
+            115.27740512647097,
+            -64.55216515339352,
+            102.51960888181695
+          ],
+          "error_mm": 1.6121448693889379e-06,
+          "reprojection_error_px": 1.3029020753240453e-09
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 912
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t0/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            841.0,
+            723.0
+          ],
+          "expected_xyz_mm": [
+            56.886288825157685,
+            131.91778835512238,
+            90.17586683413263
+          ],
+          "actual_xyz_mm": [
+            56.883484854114805,
+            131.97556688836414,
+            89.89934014479809
+          ],
+          "error_mm": 0.28251235560856913,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            845.0,
+            835.0
+          ],
+          "expected_xyz_mm": [
+            -41.34102160129682,
+            127.98212896928231,
+            80.01510953328558
+          ],
+          "actual_xyz_mm": [
+            -41.34371218593489,
+            127.99148196124811,
+            79.96970416740156
+          ],
+          "error_mm": 0.046436676834898806,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1081.0,
+            879.0
+          ],
+          "expected_xyz_mm": [
+            -66.5995883293649,
+            -89.03187335919557,
+            159.69470052372404
+          ],
+          "actual_xyz_mm": [
+            -66.5889539529364,
+            -89.04627377034844,
+            159.83669988156217
+          ],
+          "error_mm": 0.14312330149153338,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1073.0,
+            699.0
+          ],
+          "expected_xyz_mm": [
+            82.72809915573049,
+            -79.88703812963156,
+            173.6211524489862
+          ],
+          "actual_xyz_mm": [
+            82.7278671762205,
+            -79.89538436106139,
+            173.69918137307852
+          ],
+          "error_mm": 0.07847436771695881,
+          "reprojection_error_px": 4.7105328713145575e-11
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            893.0,
+            743.0
+          ],
+          "expected_xyz_mm": [
+            39.60752959485533,
+            96.79562154702066,
+            28.407954617687558
+          ],
+          "actual_xyz_mm": [
+            39.61425613774099,
+            96.72728187518852,
+            28.77624403677629
+          ],
+          "error_mm": 0.3746366951301387,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            897.0,
+            831.0
+          ],
+          "expected_xyz_mm": [
+            -39.62564666030759,
+            92.55943063169477,
+            20.68329739765583
+          ],
+          "actual_xyz_mm": [
+            -39.634522745942235,
+            92.58803900409383,
+            20.526822653722007
+          ],
+          "error_mm": 0.15931594194139162,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1029.0,
+            839.0
+          ],
+          "expected_xyz_mm": [
+            -40.0744631170298,
+            -33.20715894059809,
+            68.00327135300546
+          ],
+          "actual_xyz_mm": [
+            -40.07218731589216,
+            -33.21201975819464,
+            68.04230476497877
+          ],
+          "error_mm": 0.03940068614634693,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1025.0,
+            739.0
+          ],
+          "expected_xyz_mm": [
+            47.21263810958038,
+            -28.521942156904498,
+            76.73377585123377
+          ],
+          "actual_xyz_mm": [
+            47.213112908243794,
+            -28.526000467637104,
+            76.76562183560338
+          ],
+          "error_mm": 0.03210704035320969,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t0/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            837.532697645293,
+            685.8141196719492
+          ],
+          "expected_xyz_mm": [
+            89.23666947555841,
+            135.47655765257946,
+            92.02580797530709
+          ],
+          "actual_xyz_mm": [
+            89.23666947883949,
+            135.476557765454,
+            92.02580744026635
+          ],
+          "error_mm": 5.468272327833425e-07,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            839.0,
+            703.0
+          ],
+          "expected_xyz_mm": [
+            74.28696721730563,
+            134.0171670579483,
+            90.85192063494901
+          ],
+          "actual_xyz_mm": [
+            74.28696721658332,
+            134.01716716698664,
+            90.8519201159804
+          ],
+          "error_mm": 5.303001895258102e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            843.5874358872954,
+            872.9218688569244
+          ],
+          "expected_xyz_mm": [
+            -75.05896951125,
+            129.41624173787352,
+            75.31786458922784
+          ],
+          "actual_xyz_mm": [
+            -75.05896956436061,
+            129.4162418820927,
+            75.31786388974476
+          ],
+          "error_mm": 7.161679184568469e-07,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            847.0,
+            870.0
+          ],
+          "expected_xyz_mm": [
+            -72.25290080025327,
+            126.08882645225276,
+            76.91224332164416
+          ],
+          "actual_xyz_mm": [
+            -72.25290084343068,
+            126.08882657073978,
+            76.91224274276075
+          ],
+          "error_mm": 5.924605099841677e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1086.27556883611,
+            889.9162050766363
+          ],
+          "expected_xyz_mm": [
+            -75.48102262371565,
+            -93.75224508673631,
+            160.4156304302535
+          ],
+          "actual_xyz_mm": [
+            -75.48102209557958,
+            -93.75224574419343,
+            160.41563707205717
+          ],
+          "error_mm": 6.695127608346195e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1084.0,
+            884.0
+          ],
+          "expected_xyz_mm": [
+            -70.63878629322546,
+            -91.69841621257103,
+            160.19259819227955
+          ],
+          "actual_xyz_mm": [
+            -70.63878580802157,
+            -91.6984168431338,
+            160.19260449495903
+          ],
+          "error_mm": 6.352700280973104e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1082.1698312930162,
+            691.8233049240841
+          ],
+          "expected_xyz_mm": [
+            88.81461636309277,
+            -87.69194342841573,
+            177.12357925564538
+          ],
+          "actual_xyz_mm": [
+            88.81461640371502,
+            -87.69194274923211,
+            177.12357266636238
+          ],
+          "error_mm": 6.624318157510353e-06,
+          "reprojection_error_px": 2.8357326136762514e-10
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1078.0,
+            696.0
+          ],
+          "expected_xyz_mm": [
+            85.29908303627221,
+            -84.14914452679818,
+            175.3648908448597
+          ],
+          "actual_xyz_mm": [
+            85.29908306313017,
+            -84.1491438755725,
+            175.36488463233036
+          ],
+          "error_mm": 6.246626054350966e-06,
+          "reprojection_error_px": 1.236118403318738e-10
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1640
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t1/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            951.0,
+            649.0
+          ],
+          "expected_xyz_mm": [
+            121.9006042444985,
+            24.807444908180848,
+            162.37995047424684
+          ],
+          "actual_xyz_mm": [
+            121.90373412000216,
+            24.828966664562767,
+            162.24623599262526
+          ],
+          "error_mm": 0.13547156422570472,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            895.0,
+            745.0
+          ],
+          "expected_xyz_mm": [
+            39.680366946410594,
+            77.40235464312264,
+            123.32028031465943
+          ],
+          "actual_xyz_mm": [
+            39.67857436056966,
+            77.41967947510828,
+            123.22643029125516
+          ],
+          "error_mm": 0.09545255397479115,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1059.0,
+            833.0
+          ],
+          "expected_xyz_mm": [
+            -30.12613881406066,
+            -67.19062700817624,
+            137.8457562787184
+          ],
+          "actual_xyz_mm": [
+            -30.112865283053328,
+            -67.21743283011614,
+            138.08612451942952
+          ],
+          "error_mm": 0.24222227366168358,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1103.0,
+            745.0
+          ],
+          "expected_xyz_mm": [
+            45.477197918832395,
+            -105.59345153238111,
+            172.3263191877184
+          ],
+          "actual_xyz_mm": [
+            45.47717362734815,
+            -105.59330849042428,
+            172.32480777081662
+          ],
+          "error_mm": 0.0015183649523891742,
+          "reprojection_error_px": 1.8979937033532284e-09
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            967.0,
+            721.0
+          ],
+          "expected_xyz_mm": [
+            61.434884320016906,
+            23.835076988834498,
+            70.09347668810524
+          ],
+          "actual_xyz_mm": [
+            61.434455341813376,
+            23.843523906036783,
+            70.038288450566
+          ],
+          "error_mm": 0.05583257109617151,
+          "reprojection_error_px": 1.7875976977255366e-09
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            939.0,
+            809.0
+          ],
+          "expected_xyz_mm": [
+            -17.747312492709646,
+            51.79019490912279,
+            38.771671448475075
+          ],
+          "actual_xyz_mm": [
+            -17.75139360536699,
+            51.804611888332516,
+            38.68399413088301
+          ],
+          "error_mm": 0.0889483939719875,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            971.0,
+            837.0
+          ],
+          "expected_xyz_mm": [
+            -41.81340210067673,
+            22.627752569281885,
+            37.08262013613541
+          ],
+          "actual_xyz_mm": [
+            -41.81798202629117,
+            22.639552578961442,
+            37.00395961027289
+          ],
+          "error_mm": 0.07967241854017167,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1047.0,
+            769.0
+          ],
+          "expected_xyz_mm": [
+            21.70248141089763,
+            -48.36970062174887,
+            76.14862624518513
+          ],
+          "actual_xyz_mm": [
+            21.695743431946095,
+            -48.3410595498229,
+            75.90484145773121
+          ],
+          "error_mm": 0.245553932885165,
+          "reprojection_error_px": 1.058155166630628e-10
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule1_t1/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            948.6652939518756,
+            635.9300006645185
+          ],
+          "expected_xyz_mm": [
+            132.69160466320756,
+            26.6062662790315,
+            165.2661530901555
+          ],
+          "actual_xyz_mm": [
+            132.69160481006972,
+            26.606267097955843,
+            165.26614803946464
+          ],
+          "error_mm": 5.118758040030079e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            952.0,
+            642.0
+          ],
+          "expected_xyz_mm": [
+            127.71203811830294,
+            23.790776601618404,
+            164.42147054600446
+          ],
+          "actual_xyz_mm": [
+            127.71203824537557,
+            23.790777372781886,
+            164.4214657442007
+          ],
+          "error_mm": 4.864993305746456e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            836.1891054071452,
+            855.3401878868763
+          ],
+          "expected_xyz_mm": [
+            -59.76720924779103,
+            136.30389526148434,
+            75.90874203659064
+          ],
+          "actual_xyz_mm": [
+            -59.76720941840879,
+            136.3038957851569,
+            75.90873953910258
+          ],
+          "error_mm": 2.5574968126737723e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            845.0,
+            857.0
+          ],
+          "expected_xyz_mm": [
+            -60.819913202590485,
+            127.98522679252989,
+            77.73461881474827
+          ],
+          "actual_xyz_mm": [
+            -60.81991336676905,
+            127.98522728268455,
+            77.73461643204811
+          ],
+          "error_mm": 2.4381276106122015e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            991.9094136787687,
+            959.9140504120993
+          ],
+          "expected_xyz_mm": [
+            -145.26653955208474,
+            -5.71131416806702,
+            85.71622738054566
+          ],
+          "actual_xyz_mm": [
+            -145.26653946063817,
+            -5.711314282385592,
+            85.71622820030852
+          ],
+          "error_mm": 8.327318640863768e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            969.0,
+            938.0
+          ],
+          "expected_xyz_mm": [
+            -126.89198759241283,
+            14.79562244887427,
+            86.20725344267794
+          ],
+          "actual_xyz_mm": [
+            -126.89198757007837,
+            14.795622416191911,
+            86.20725366088172
+          ],
+          "error_mm": 2.217653139497461e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1114.6220626827565,
+            743.2928128036262
+          ],
+          "expected_xyz_mm": [
+            47.19227435891379,
+            -115.40893576577025,
+            175.07363651756827
+          ],
+          "actual_xyz_mm": [
+            47.192274443060676,
+            -115.4089362398195,
+            175.07364188173563
+          ],
+          "error_mm": 5.385730660374096e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1109.0,
+            746.0
+          ],
+          "expected_xyz_mm": [
+            44.804058221243494,
+            -110.64603647843862,
+            173.08197904823624
+          ],
+          "actual_xyz_mm": [
+            44.804058307403416,
+            -110.64603694060862,
+            173.08198413931393
+          ],
+          "error_mm": 5.112738674866655e-06,
+          "reprojection_error_px": 0.0
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1488
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            868.0,
+            722.0
+          ],
+          "expected_xyz_mm": [
+            58.3653681578305,
+            108.6457856088528,
+            86.61171604346481
+          ],
+          "actual_xyz_mm": [
+            58.365699686752244,
+            108.63883496627089,
+            86.6470587892284
+          ],
+          "error_mm": 0.03602125791580473,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            872.0,
+            874.0
+          ],
+          "expected_xyz_mm": [
+            -74.02161825614145,
+            101.26917455681148,
+            89.15791647724315
+          ],
+          "actual_xyz_mm": [
+            -74.0178104547776,
+            101.25950054250693,
+            89.20792395822087
+          ],
+          "error_mm": 0.05107674674182771,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1076.0,
+            870.0
+          ],
+          "expected_xyz_mm": [
+            -63.69630169737801,
+            -78.16145230279544,
+            97.06874350450481
+          ],
+          "actual_xyz_mm": [
+            -63.6956856538817,
+            -78.16234903955156,
+            97.07739680758492
+          ],
+          "error_mm": 0.00872142766955926,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1068.0,
+            718.0
+          ],
+          "expected_xyz_mm": [
+            66.54240921877482,
+            -67.6531113218002,
+            95.59598678260042
+          ],
+          "actual_xyz_mm": [
+            66.54221353457781,
+            -67.64909073815546,
+            95.55907017126562
+          ],
+          "error_mm": 0.037135422141052095,
+          "reprojection_error_px": 5.022848662150528e-12
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            912.0,
+            754.0
+          ],
+          "expected_xyz_mm": [
+            30.29129013924732,
+            78.88707390513032,
+            30.463059275030222
+          ],
+          "actual_xyz_mm": [
+            30.292448829522748,
+            78.87806898038579,
+            30.513962671628178
+          ],
+          "error_mm": 0.05170674054722314,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            916.0,
+            842.0
+          ],
+          "expected_xyz_mm": [
+            -48.1952301756747,
+            72.83356945957183,
+            32.89127159285084
+          ],
+          "actual_xyz_mm": [
+            -48.197566397002404,
+            72.84023190347685,
+            32.85306054801123
+          ],
+          "error_mm": 0.03885781821737318,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1032.0,
+            842.0
+          ],
+          "expected_xyz_mm": [
+            -44.47794617597955,
+            -32.04194522560823,
+            36.58684209406719
+          ],
+          "actual_xyz_mm": [
+            -44.48328691235002,
+            -32.0308787380772,
+            36.497017373044336
+          ],
+          "error_mm": 0.09066129889917894,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1028.0,
+            754.0
+          ],
+          "expected_xyz_mm": [
+            33.39106842711941,
+            -26.36225268318407,
+            36.03491906441508
+          ],
+          "actual_xyz_mm": [
+            33.39215315179245,
+            -26.368641706263613,
+            36.085646929214946
+          ],
+          "error_mm": 0.051140126228636375,
+          "reprojection_error_px": 3.5535093975540313e-12
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            861.82675204569,
+            717.3546505236019
+          ],
+          "expected_xyz_mm": [
+            62.2731461107413,
+            114.21658365787061,
+            86.72853155777148
+          ],
+          "actual_xyz_mm": [
+            62.27314610734535,
+            114.21658374928114,
+            86.72853110010203
+          ],
+          "error_mm": 4.6672126226507934e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            866.0,
+            721.0
+          ],
+          "expected_xyz_mm": [
+            59.193261388377024,
+            110.37974161655393,
+            86.94676873094204
+          ],
+          "actual_xyz_mm": [
+            59.19326138421004,
+            110.37974170848173,
+            86.94676826625178
+          ],
+          "error_mm": 4.737141774993145e-07,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            864.9558777010657,
+            881.3501009505039
+          ],
+          "expected_xyz_mm": [
+            -80.70333099181984,
+            107.4402780258356,
+            88.80612860106817
+          ],
+          "actual_xyz_mm": [
+            -80.70333075396452,
+            107.44027743619631,
+            88.80613160126671
+          ],
+          "error_mm": 3.0668291372114653e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            869.0,
+            877.0
+          ],
+          "expected_xyz_mm": [
+            -76.75858018558979,
+            103.915340799619,
+            88.92327873446902
+          ],
+          "actual_xyz_mm": [
+            -76.75857996739477,
+            103.91534024984463,
+            88.9232815571067
+          ],
+          "error_mm": 2.883945979957344e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1081.592655869858,
+            879.3610683082334
+          ],
+          "expected_xyz_mm": [
+            -71.53657328109536,
+            -83.25982519993605,
+            97.65688435668562
+          ],
+          "actual_xyz_mm": [
+            -71.53657338893024,
+            -83.25982505451819,
+            97.6568829190162
+          ],
+          "error_mm": 1.4490231505099891e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1078.0,
+            876.0
+          ],
+          "expected_xyz_mm": [
+            -68.76672157681212,
+            -80.06603934669545,
+            97.47268739927654
+          ],
+          "actual_xyz_mm": [
+            -68.76672168012645,
+            -80.06603920246451,
+            97.4726859955809
+          ],
+          "error_mm": 1.414863191043691e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1078.3771296832936,
+            712.5674550899722
+          ],
+          "expected_xyz_mm": [
+            71.43990382146573,
+            -76.483519567901,
+            95.57928731338893
+          ],
+          "actual_xyz_mm": [
+            71.43990382927024,
+            -76.4835198561768,
+            95.57929007347725
+          ],
+          "error_mm": 2.7751128606137456e-06,
+          "reprojection_error_px": 4.887317685933089e-11
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1074.0,
+            715.0
+          ],
+          "expected_xyz_mm": [
+            69.25303557090095,
+            -72.74641822231354,
+            95.43053693590832
+          ],
+          "actual_xyz_mm": [
+            69.25303558126961,
+            -72.7464185026879,
+            95.43053957275801
+          ],
+          "error_mm": 2.6517340668777405e-06,
+          "reprojection_error_px": 2.0242962249644375e-11
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 772
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            908.0,
+            686.0
+          ],
+          "expected_xyz_mm": [
+            90.5812805048578,
+            72.74804876430358,
+            93.77096906382374
+          ],
+          "actual_xyz_mm": [
+            90.58166310240628,
+            72.75812438799522,
+            93.71485357483768
+          ],
+          "error_mm": 0.05701414454155301,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            904.0,
+            898.0
+          ],
+          "expected_xyz_mm": [
+            -93.92302664522664,
+            72.42899072732448,
+            89.13120880985534
+          ],
+          "actual_xyz_mm": [
+            -93.92443142383368,
+            72.43188684083763,
+            89.1149948955341
+          ],
+          "error_mm": 0.01653033254452124,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1052.0,
+            898.0
+          ],
+          "expected_xyz_mm": [
+            -89.00262641658503,
+            -57.406151995199686,
+            91.22591323666146
+          ],
+          "actual_xyz_mm": [
+            -89.00407669040084,
+            -57.40417587813028,
+            91.20855484221892
+          ],
+          "error_mm": 0.017530607246629096,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1056.0,
+            694.0
+          ],
+          "expected_xyz_mm": [
+            86.88499675061087,
+            -56.621646074871514,
+            94.49055716920584
+          ],
+          "actual_xyz_mm": [
+            86.88510285116956,
+            -56.619187281898334,
+            94.46906181103564
+          ],
+          "error_mm": 0.02163578847832122,
+          "reprojection_error_px": 7.004437884802138e-12
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            936.0,
+            734.0
+          ],
+          "expected_xyz_mm": [
+            48.84078005631692,
+            56.78506384696046,
+            35.339400241382634
+          ],
+          "actual_xyz_mm": [
+            48.84091687530194,
+            56.7834274324763,
+            35.34922728981308
+          ],
+          "error_mm": 0.00996330530762474,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            936.0,
+            850.0
+          ],
+          "expected_xyz_mm": [
+            -54.77726227427719,
+            54.667870642280455,
+            32.141892620408996
+          ],
+          "actual_xyz_mm": [
+            -54.77528604566017,
+            54.66278584484693,
+            32.17263791103662
+          ],
+          "error_mm": 0.031225527061422384,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1020.0,
+            854.0
+          ],
+          "expected_xyz_mm": [
+            -55.60882057994427,
+            -21.356312960003304,
+            34.67758398142811
+          ],
+          "actual_xyz_mm": [
+            -55.60843541444537,
+            -21.35707474153203,
+            34.68353196717565
+          ],
+          "error_mm": 0.006008926527424789,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1020.0,
+            738.0
+          ],
+          "expected_xyz_mm": [
+            47.3646651924918,
+            -18.806733052094597,
+            35.73341081376193
+          ],
+          "actual_xyz_mm": [
+            47.36403870821342,
+            -18.80113109685031,
+            35.69020506277891
+          ],
+          "error_mm": 0.04357190956472763,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            897.3634567209745,
+            682.6163323022087
+          ],
+          "expected_xyz_mm": [
+            93.2904586791992,
+            82.25603485107428,
+            93.45488590313516
+          ],
+          "actual_xyz_mm": [
+            93.29045868805922,
+            82.25603505073539,
+            93.45488481983244
+          ],
+          "error_mm": 1.1015842433389774e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            901.0,
+            687.0
+          ],
+          "expected_xyz_mm": [
+            89.56562046318524,
+            78.95718603800321,
+            93.40764602154036
+          ],
+          "actual_xyz_mm": [
+            89.56562047019065,
+            78.95718624101794,
+            93.40764490999939
+          ],
+          "error_mm": 1.1299501651975289e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            894.725443754938,
+            900.9411801356616
+          ],
+          "expected_xyz_mm": [
+            -96.78040313720699,
+            80.52588653564459,
+            89.36895220264705
+          ],
+          "actual_xyz_mm": [
+            -96.78040317660209,
+            80.52588661817286,
+            89.36895175182016
+          ],
+          "error_mm": 4.6000844972243264e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            898.0,
+            897.0
+          ],
+          "expected_xyz_mm": [
+            -93.22109608369276,
+            77.69264231001523,
+            89.47428344513878
+          ],
+          "actual_xyz_mm": [
+            -93.22109612635718,
+            77.69264240055028,
+            89.47428294672294
+          ],
+          "error_mm": 5.083652252796598e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1059.0023819557352,
+            905.693252943945
+          ],
+          "expected_xyz_mm": [
+            -95.46834564208983,
+            -63.613113403320284,
+            90.84675316467428
+          ],
+          "actual_xyz_mm": [
+            -95.46834583743933,
+            -63.61311315418348,
+            90.8467509138159
+          ],
+          "error_mm": 2.273014309567188e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1054.0,
+            902.0
+          ],
+          "expected_xyz_mm": [
+            -92.42873549126811,
+            -59.19204865309831,
+            90.86791493368992
+          ],
+          "actual_xyz_mm": [
+            -92.42873567937369,
+            -59.19204840399074,
+            90.86791272745002
+          ],
+          "error_mm": 2.228212911335615e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1062.2575297796916,
+            685.17171011049
+          ],
+          "expected_xyz_mm": [
+            94.60251617431639,
+            -61.8829650878906,
+            94.9326868651624
+          ],
+          "actual_xyz_mm": [
+            94.60251619974098,
+            -61.88296476601264,
+            94.93268398599898
+          ],
+          "error_mm": 2.897211385900659e-06,
+          "reprojection_error_px": 6.266248952681349e-11
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1058.0,
+            689.0
+          ],
+          "expected_xyz_mm": [
+            91.22279461681622,
+            -58.27663450759195,
+            94.82345836128275
+          ],
+          "actual_xyz_mm": [
+            91.22279463696071,
+            -58.27663418691545,
+            94.823455538441
+          ],
+          "error_mm": 2.841069299817529e-06,
+          "reprojection_error_px": 2.2391401224213367e-11
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 772
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t0/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            845.0,
+            699.0
+          ],
+          "expected_xyz_mm": [
+            77.91497231542132,
+            131.37431024259521,
+            78.29185690700703
+          ],
+          "actual_xyz_mm": [
+            77.9149679145842,
+            131.3719200874077,
+            78.30335934605446
+          ],
+          "error_mm": 0.011748147310437733,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            845.0,
+            827.0
+          ],
+          "expected_xyz_mm": [
+            -34.538546633543234,
+            128.96797743743102,
+            76.06091487866055
+          ],
+          "actual_xyz_mm": [
+            -34.548629052435615,
+            129.00525637383123,
+            75.87996108937116
+          ],
+          "error_mm": 0.18502877648636581,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1013.0,
+            855.0
+          ],
+          "expected_xyz_mm": [
+            -48.91918768492804,
+            -30.752216117561346,
+            153.71344108608102
+          ],
+          "actual_xyz_mm": [
+            -48.946310775632405,
+            -30.69777445608739,
+            153.2990190633467
+          ],
+          "error_mm": 0.4188617546167399,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1017.0,
+            699.0
+          ],
+          "expected_xyz_mm": [
+            81.57451021150332,
+            -31.411824747709268,
+            158.97684460935722
+          ],
+          "actual_xyz_mm": [
+            81.57454508360077,
+            -31.40990140273492,
+            158.96220533212698
+          ],
+          "error_mm": 0.014765124780274507,
+          "reprojection_error_px": 4.279520504660175e-12
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            893.0,
+            727.0
+          ],
+          "expected_xyz_mm": [
+            53.96402074535063,
+            96.89221536604998,
+            29.89822380242191
+          ],
+          "actual_xyz_mm": [
+            53.96786779207811,
+            96.82883236589952,
+            30.23951135232801
+          ],
+          "error_mm": 0.3471446329665854,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            893.0,
+            811.0
+          ],
+          "expected_xyz_mm": [
+            -21.374149769531385,
+            95.28503212224813,
+            28.165842208740575
+          ],
+          "actual_xyz_mm": [
+            -21.3457436709823,
+            95.17566058360548,
+            28.757751356249315
+          ],
+          "error_mm": 0.6025989369426108,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            981.0,
+            819.0
+          ],
+          "expected_xyz_mm": [
+            -23.87253093668091,
+            9.295583526716392,
+            69.7528108534999
+          ],
+          "actual_xyz_mm": [
+            -23.87812741049605,
+            9.311823317116852,
+            69.64142430622157
+          ],
+          "error_mm": 0.11270321302430472,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            981.0,
+            731.0
+          ],
+          "expected_xyz_mm": [
+            53.04756408877405,
+            11.037324029757638,
+            71.47791901186206
+          ],
+          "actual_xyz_mm": [
+            53.047095885735644,
+            11.043080547128167,
+            71.43870856493407
+          ],
+          "error_mm": 0.03963351933167712,
+          "reprojection_error_px": 3.7239103756724664e-10
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t0/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            844.0344268841038,
+            688.1361481943292
+          ],
+          "expected_xyz_mm": [
+            87.4265903060379,
+            132.57067483475464,
+            77.92011099544652
+          ],
+          "actual_xyz_mm": [
+            87.42659031612519,
+            132.57067523951088,
+            77.92010904973324
+          ],
+          "error_mm": 1.9873926459803057e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            847.0,
+            692.0
+          ],
+          "expected_xyz_mm": [
+            84.09650443165096,
+            129.537220956275,
+            79.3086497483564
+          ],
+          "actual_xyz_mm": [
+            84.09650443856347,
+            129.53722136181474,
+            79.30864778592706
+          ],
+          "error_mm": 2.0039059770328233e-06,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            844.1747802733075,
+            850.5062384869443
+          ],
+          "expected_xyz_mm": [
+            -55.343891858988215,
+            129.51395528564785,
+            74.57081440421393
+          ],
+          "actual_xyz_mm": [
+            -55.343891780035655,
+            129.5139550392744,
+            74.57081559932215
+          ],
+          "error_mm": 1.2227906684634958e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            847.0,
+            847.0
+          ],
+          "expected_xyz_mm": [
+            -52.07116140528653,
+            126.74969436353035,
+            76.0509595910687
+          ],
+          "actual_xyz_mm": [
+            -52.07116133856704,
+            126.74969415148139,
+            76.05096062584197
+          ],
+          "error_mm": 1.058381763470759e-06,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1020.3858910678533,
+            861.2684537503957
+          ],
+          "expected_xyz_mm": [
+            -53.708575598964316,
+            -37.581118732249195,
+            157.3607281023808
+          ],
+          "actual_xyz_mm": [
+            -53.70857585997527,
+            -37.58111824110398,
+            157.36072426728595
+          ],
+          "error_mm": 3.875216484968611e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1018.0,
+            857.0
+          ],
+          "expected_xyz_mm": [
+            -50.2750018025296,
+            -35.354389808865676,
+            156.37514996543246
+          ],
+          "actual_xyz_mm": [
+            -50.27500204845046,
+            -35.35438932933696,
+            156.37514625272405
+          ],
+          "error_mm": 3.7516167931577053e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1020.6695506929689,
+            690.0920452824703
+          ],
+          "expected_xyz_mm": [
+            89.0619065660618,
+            -34.52439918314241,
+            160.71002469361315
+          ],
+          "actual_xyz_mm": [
+            89.06190653535717,
+            -34.52439981992107,
+            160.7100295962638
+          ],
+          "error_mm": 4.943926913370204e-06,
+          "reprojection_error_px": 1.4291118329863867e-11
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1018.0,
+            695.0
+          ],
+          "expected_xyz_mm": [
+            84.92619902982042,
+            -32.22379960175422,
+            159.43006024888155
+          ],
+          "actual_xyz_mm": [
+            84.92619901112162,
+            -32.223800198763875,
+            159.4300648063361
+          ],
+          "error_mm": 4.59642929154614e-06,
+          "reprojection_error_px": 8.009881163983908e-12
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1284
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t1/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            929.0,
+            739.0
+          ],
+          "expected_xyz_mm": [
+            45.62144611612161,
+            48.111543691151255,
+            123.05579447344992
+          ],
+          "actual_xyz_mm": [
+            45.621682401432075,
+            48.10904328512951,
+            123.07052962837955
+          ],
+          "error_mm": 0.01494766375797781,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            1017.0,
+            871.0
+          ],
+          "expected_xyz_mm": [
+            -64.92669511813764,
+            -29.601831593094158,
+            116.08702923871336
+          ],
+          "actual_xyz_mm": [
+            -64.91585459768076,
+            -29.621218821209332,
+            116.23682131144506
+          ],
+          "error_mm": 0.1514300054514449,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1081.0,
+            815.0
+          ],
+          "expected_xyz_mm": [
+            -13.697613398469034,
+            -86.90119554041053,
+            152.73936976082993
+          ],
+          "actual_xyz_mm": [
+            -13.704706122156189,
+            -86.88582168699457,
+            152.58886313189365
+          ],
+          "error_mm": 0.15145595878644688,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            973.0,
+            695.0
+          ],
+          "expected_xyz_mm": [
+            84.00575350977564,
+            7.105222407597264,
+            149.8664225442221
+          ],
+          "actual_xyz_mm": [
+            84.00607483470976,
+            7.118654470608193,
+            149.77730434967876
+          ],
+          "error_mm": 0.0901253358668277,
+          "reprojection_error_px": 1.7624893441597293e-09
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            913.0,
+            803.0
+          ],
+          "expected_xyz_mm": [
+            -13.596372228668852,
+            77.17395514848523,
+            28.66538612821115
+          ],
+          "actual_xyz_mm": [
+            -13.624234703891354,
+            77.28487400968406,
+            28.03517387667813
+          ],
+          "error_mm": 0.6405051079245878,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            969.0,
+            871.0
+          ],
+          "expected_xyz_mm": [
+            -72.72740531134748,
+            24.857342318891018,
+            29.097176213654635
+          ],
+          "actual_xyz_mm": [
+            -72.72087784714915,
+            24.843915393437374,
+            29.186372185231107
+          ],
+          "error_mm": 0.09043678157403151,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1037.0,
+            807.0
+          ],
+          "expected_xyz_mm": [
+            -11.763619245700633,
+            -39.92573726558212,
+            71.4659488412297
+          ],
+          "actual_xyz_mm": [
+            -11.769248309322185,
+            -39.91029257043219,
+            71.33874775119978
+          ],
+          "error_mm": 0.12825888768553853,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            977.0,
+            739.0
+          ],
+          "expected_xyz_mm": [
+            45.94917002569735,
+            14.565578203037552,
+            70.25047242393235
+          ],
+          "actual_xyz_mm": [
+            45.94801518704659,
+            14.576651241139784,
+            70.17589871366395
+          ],
+          "error_mm": 0.07540015973668392,
+          "reprojection_error_px": 7.341073913771423e-10
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t1/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            853.2791211191086,
+            806.2879776162446
+          ],
+          "expected_xyz_mm": [
+            -16.052924363868925,
+            121.84809142577518,
+            76.80374098514471
+          ],
+          "actual_xyz_mm": [
+            -16.05292439388043,
+            121.84809155647704,
+            76.80374033987033
+          ],
+          "error_mm": 6.590619829198709e-07,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            859.0,
+            807.0
+          ],
+          "expected_xyz_mm": [
+            -16.425585180885506,
+            116.34180343102076,
+            78.66639359442024
+          ],
+          "actual_xyz_mm": [
+            -16.425585219155767,
+            116.3418035947713,
+            78.66639277561842
+          ],
+          "error_mm": 8.358919056532891e-07,
+          "reprojection_error_px": 2.2737367544323206e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            957.2993236122509,
+            931.2663896611554
+          ],
+          "expected_xyz_mm": [
+            -122.2833508233113,
+            26.569502771437328,
+            77.52674428766841
+          ],
+          "actual_xyz_mm": [
+            -122.28335063076219,
+            26.569502471794216,
+            77.52674622067951
+          ],
+          "error_mm": 1.9655515992658893e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            957.0,
+            925.0
+          ],
+          "expected_xyz_mm": [
+            -116.63523516607627,
+            26.70035889415044,
+            79.26315409998597
+          ],
+          "actual_xyz_mm": [
+            -116.63523500917557,
+            26.700358642756566,
+            79.26315571964932
+          ],
+          "error_mm": 1.6465497500598902e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1095.4342537545494,
+            809.7872398585534
+          ],
+          "expected_xyz_mm": [
+            -8.711948311849866,
+            -99.44038849313091,
+            158.70771820337518
+          ],
+          "actual_xyz_mm": [
+            -8.711948693194811,
+            -99.44038767412687,
+            158.70770966648922
+          ],
+          "error_mm": 8.584556682618467e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1090.0,
+            809.0
+          ],
+          "expected_xyz_mm": [
+            -8.26615402879277,
+            -94.73780829334143,
+            157.15721042127961
+          ],
+          "actual_xyz_mm": [
+            -8.266154398938975,
+            -94.73780747383384,
+            157.15720208507022
+          ],
+          "error_mm": 8.384568438742662e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            985.3120140243977,
+            679.0958348347156
+          ],
+          "expected_xyz_mm": [
+            97.51847814759245,
+            -4.161807017999308,
+            157.98471748283873
+          ],
+          "actual_xyz_mm": [
+            97.51847812568379,
+            -4.161807308115924,
+            157.98471947028014
+          ],
+          "error_mm": 2.0086241535360532e-06,
+          "reprojection_error_px": 1.4072912506761763e-09
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            984.0,
+            684.0
+          ],
+          "expected_xyz_mm": [
+            93.41083552287299,
+            -2.9077017880656513,
+            156.23663510604206
+          ],
+          "actual_xyz_mm": [
+            93.4108355072768,
+            -2.9077020472393884,
+            156.2366368754595
+          ],
+          "error_mm": 1.7883658421310697e-06,
+          "reprojection_error_px": 1.1379671751983342e-09
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1284
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t2/scan_scene.json",
+      "kind": "scan",
+      "result_status": "partial",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "rim_near_P0",
+          "status": "hit",
+          "pixel": [
+            946.0,
+            661.0
+          ],
+          "expected_xyz_mm": [
+            111.8595658977185,
+            29.469622806666067,
+            158.07386633282755
+          ],
+          "actual_xyz_mm": [
+            111.8603500053481,
+            29.476663598669163,
+            158.03068553562582
+          ],
+          "error_mm": 0.043758071527232906,
+          "reprojection_error_px": 2.5421149729252077e-13
+        },
+        {
+          "id": "rim_near_P1",
+          "status": "hit",
+          "pixel": [
+            934.0,
+            753.0
+          ],
+          "expected_xyz_mm": [
+            33.72146747505097,
+            44.097617613398235,
+            119.35418575057378
+          ],
+          "actual_xyz_mm": [
+            33.71750962141826,
+            44.127561508152176,
+            119.17515994317279
+          ],
+          "error_mm": 0.18155588989065985,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "rim_near_P2",
+          "status": "hit",
+          "pixel": [
+            1066.0,
+            869.0
+          ],
+          "expected_xyz_mm": [
+            -64.51666833082297,
+            -67.38737711991293,
+            77.44346439107828
+          ],
+          "actual_xyz_mm": [
+            -64.52285698266192,
+            -67.37791612780244,
+            77.35590934997845
+          ],
+          "error_mm": 0.08828190644346091,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "rim_near_P3",
+          "status": "hit",
+          "pixel": [
+            1102.0,
+            693.0
+          ],
+          "expected_xyz_mm": [
+            88.3913341273307,
+            -102.02211823089273,
+            155.14222592093088
+          ],
+          "actual_xyz_mm": [
+            88.3914948491962,
+            -102.01956085618744,
+            155.11512325536165
+          ],
+          "error_mm": 0.027223528020058185,
+          "reprojection_error_px": 2.0611168963656913e-09
+        },
+        {
+          "id": "floor_near_P0",
+          "status": "hit",
+          "pixel": [
+            978.0,
+            721.0
+          ],
+          "expected_xyz_mm": [
+            61.68597635972733,
+            14.266030068620099,
+            69.09018699518155
+          ],
+          "actual_xyz_mm": [
+            61.685650786756725,
+            14.272348824309326,
+            69.04758937515443
+          ],
+          "error_mm": 0.043064949822268814,
+          "reprojection_error_px": 5.170859821155752e-10
+        },
+        {
+          "id": "floor_near_P1",
+          "status": "hit",
+          "pixel": [
+            966.0,
+            805.0
+          ],
+          "expected_xyz_mm": [
+            -13.956984082241112,
+            29.434980255585586,
+            26.693562097167693
+          ],
+          "actual_xyz_mm": [
+            -13.987216596906269,
+            29.53897636711702,
+            26.011942545452854
+          ],
+          "error_mm": 0.6901698410076862,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "floor_near_P2",
+          "status": "hit",
+          "pixel": [
+            1046.0,
+            825.0
+          ],
+          "expected_xyz_mm": [
+            -29.41528389789557,
+            -43.20089188424569,
+            28.638772547615595
+          ],
+          "actual_xyz_mm": [
+            -29.421023075002392,
+            -43.18793698843146,
+            28.528312223903754
+          ],
+          "error_mm": 0.11136539226324221,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "floor_near_P3",
+          "status": "hit",
+          "pixel": [
+            1062.0,
+            721.0
+          ],
+          "expected_xyz_mm": [
+            63.69106317475492,
+            -60.223737398654066,
+            74.82682069969898
+          ],
+          "actual_xyz_mm": [
+            63.69055983811421,
+            -60.21531882611049,
+            74.75130778325817
+          ],
+          "error_mm": 0.07598240757466679,
+          "reprojection_error_px": 9.165725883006586e-13
+        },
+        {
+          "id": "outside_scan",
+          "status": "miss",
+          "pixel": [
+            100.0,
+            100.0
+          ],
+          "expected_xyz_mm": null,
+          "actual_xyz_mm": null
+        }
+      ],
+      "contours": [],
+      "dialog_xyz_display_verified": true
+    },
+    {
+      "scene": "bule2_t2/scene.json",
+      "kind": "rim",
+      "result_status": "ok",
+      "dialog_camera_and_pixels_preserved": true,
+      "points": [
+        {
+          "id": "P0",
+          "status": "hit",
+          "pixel": [
+            940.6864317237826,
+            653.8054759279943
+          ],
+          "expected_xyz_mm": [
+            117.72596389287392,
+            33.708287824319996,
+            160.66374340054517
+          ],
+          "actual_xyz_mm": [
+            117.72596396399416,
+            33.7082883792388,
+            160.6637400466446
+          ],
+          "error_mm": 3.4002414736069517e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "marker_P0",
+          "status": "hit",
+          "pixel": [
+            945.0,
+            658.0
+          ],
+          "expected_xyz_mm": [
+            114.32936106745574,
+            30.196430964380625,
+            159.22404050898263
+          ],
+          "actual_xyz_mm": [
+            114.32936113295474,
+            30.196431515837318,
+            159.224037136181
+          ],
+          "error_mm": 3.418213764309187e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P1",
+          "status": "hit",
+          "pixel": [
+            920.4805059342114,
+            845.13784724426
+          ],
+          "expected_xyz_mm": [
+            -48.08806241748306,
+            61.05746788603125,
+            77.27898366110026
+          ],
+          "actual_xyz_mm": [
+            -48.088062317889325,
+            61.057467611707516,
+            77.27898525390984
+          ],
+          "error_mm": 1.619325410844364e-06,
+          "reprojection_error_px": 1.6077746776921858e-13
+        },
+        {
+          "id": "marker_P1",
+          "status": "hit",
+          "pixel": [
+            924.0,
+            841.0
+          ],
+          "expected_xyz_mm": [
+            -44.232828827210895,
+            57.66663170978916,
+            79.399283138496
+          ],
+          "actual_xyz_mm": [
+            -44.23282874271905,
+            57.666631472027085,
+            79.39928453125519
+          ],
+          "error_mm": 1.4154320297824415e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        },
+        {
+          "id": "P2",
+          "status": "hit",
+          "pixel": [
+            1079.611739149005,
+            876.0368934499862
+          ],
+          "expected_xyz_mm": [
+            -70.36340923966209,
+            -79.2210353958296,
+            75.56481484347819
+          ],
+          "actual_xyz_mm": [
+            -70.36340938050594,
+            -79.22103520052828,
+            75.56481292967943
+          ],
+          "error_mm": 1.9288870555590896e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P2",
+          "status": "hit",
+          "pixel": [
+            1073.0,
+            872.0
+          ],
+          "expected_xyz_mm": [
+            -66.95712949150548,
+            -73.49797841562074,
+            76.86354220513181
+          ],
+          "actual_xyz_mm": [
+            -66.95712962346238,
+            -73.49797822307065,
+            76.86354037086905
+          ],
+          "error_mm": 1.8490559852172302e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "P3",
+          "status": "hit",
+          "pixel": [
+            1107.2458189616355,
+            684.595755818832
+          ],
+          "expected_xyz_mm": [
+            95.45061707069489,
+            -106.57021545754085,
+            158.9495745829231
+          ],
+          "actual_xyz_mm": [
+            95.45061713737887,
+            -106.5702148157112,
+            158.94956762430527
+          ],
+          "error_mm": 6.988472950863502e-06,
+          "reprojection_error_px": 0.0
+        },
+        {
+          "id": "marker_P3",
+          "status": "hit",
+          "pixel": [
+            1104.0,
+            688.0
+          ],
+          "expected_xyz_mm": [
+            92.57185723457563,
+            -103.79021637987174,
+            157.34996960908825
+          ],
+          "actual_xyz_mm": [
+            92.57185728955031,
+            -103.79021574273617,
+            157.34996280247165
+          ],
+          "error_mm": 6.836592239101044e-06,
+          "reprojection_error_px": 1.1368683772161603e-13
+        }
+      ],
+      "contours": [
+        {
+          "id": "outline",
+          "status": "valid_closed",
+          "samples": 1284
+        }
+      ],
+      "dialog_xyz_display_verified": true
+    }
+  ],
+  "field_zero_distortion_control": [
+    {
+      "id": "S0",
+      "status": "hit",
+      "error_mm": 29.697644793094025
+    },
+    {
+      "id": "S1",
+      "status": "hit",
+      "error_mm": 14.525158698280997
+    },
+    {
+      "id": "S2",
+      "status": "hit",
+      "error_mm": 5.336983976785414
+    },
+    {
+      "id": "S3",
+      "status": "hit",
+      "error_mm": 0.0652960131510681
+    },
+    {
+      "id": "S4",
+      "status": "hit",
+      "error_mm": 1.5969990969513468
+    },
+    {
+      "id": "S5",
+      "status": "hit",
+      "error_mm": 12.358659726152704
+    }
+  ],
+  "summary": {
+    "scenes": 31,
+    "measured_error_mm": {
+      "count": 126,
+      "median": 0.05142343338792976,
+      "rms": 0.15568850496340475,
+      "max": 0.6901698410076862,
+      "p95": 0.3407869599986879
+    },
+    "rim_reference_error_mm": {
+      "count": 120,
+      "median": 1.9472193274124895e-06,
+      "rms": 3.0754835123465406e-06,
+      "max": 8.584556682618467e-06,
+      "p95": 6.702200839883937e-06
+    },
+    "reprojection_error_px": {
+      "count": 246,
+      "median": 1.1368683772161603e-13,
+      "rms": 3.49090826398201e-10,
+      "max": 2.5520871152486824e-09,
+      "p95": 4.809122459784931e-10
+    },
+    "expected_misses": 16,
+    "valid_closed_contours": 15
+  },
+  "workbench_end_to_end": [
+    {
+      "scene": "bule0/field_scene.json",
+      "status": "passed",
+      "display_status": "贴面 partial · 点命中 6/7 · 轮廓 0"
+    },
+    {
+      "scene": "bule1_t1/scan_scene.json",
+      "status": "passed",
+      "display_status": "贴面 partial · 点命中 8/9 · 轮廓 0"
+    },
+    {
+      "scene": "bule2_t2/scene.json",
+      "status": "passed",
+      "display_status": "贴面 ok · 点命中 8/8 · 轮廓 1"
+    }
+  ],
+  "software_and_fixture_files_unchanged_during_verification": true,
+  "pytest": {
+    "tests": 61,
+    "failures": 0,
+    "errors": 0,
+    "skipped": 0,
+    "time_seconds": 18.021,
+    "command": "python -m pytest -q -p no:cacheprovider --tb=line tests/fixtures/phoxi_backprojection/test_phoxi_backprojection.py tests/test_surface_projection.py tests/test_projection_request_use_case.py tests/gui/test_defect_projection.py",
+    "test_names": [
+      "test_phoxi_projection[bule0-scan]",
+      "test_phoxi_projection[bule0-field]",
+      "test_phoxi_projection[bule0-rim]",
+      "test_phoxi_projection[bule0_t-scan]",
+      "test_phoxi_projection[bule0_t-rim]",
+      "test_phoxi_projection[bule0_t0-scan]",
+      "test_phoxi_projection[bule0_t0-rim]",
+      "test_phoxi_projection[bule0_t1-scan]",
+      "test_phoxi_projection[bule0_t1-rim]",
+      "test_phoxi_projection[bule0_t2-scan]",
+      "test_phoxi_projection[bule0_t2-rim]",
+      "test_phoxi_projection[bule0_tt-scan]",
+      "test_phoxi_projection[bule0_tt-rim]",
+      "test_phoxi_projection[bule1-scan]",
+      "test_phoxi_projection[bule1-rim]",
+      "test_phoxi_projection[bule1_t-scan]",
+      "test_phoxi_projection[bule1_t-rim]",
+      "test_phoxi_projection[bule1_t0-scan]",
+      "test_phoxi_projection[bule1_t0-rim]",
+      "test_phoxi_projection[bule1_t1-scan]",
+      "test_phoxi_projection[bule1_t1-rim]",
+      "test_phoxi_projection[bule2-scan]",
+      "test_phoxi_projection[bule2-rim]",
+      "test_phoxi_projection[bule2_t-scan]",
+      "test_phoxi_projection[bule2_t-rim]",
+      "test_phoxi_projection[bule2_t0-scan]",
+      "test_phoxi_projection[bule2_t0-rim]",
+      "test_phoxi_projection[bule2_t1-scan]",
+      "test_phoxi_projection[bule2_t1-rim]",
+      "test_phoxi_projection[bule2_t2-scan]",
+      "test_phoxi_projection[bule2_t2-rim]",
+      "test_brown_conrady_scene_recovers_points_and_raw_contour_pixels[coefficients0]",
+      "test_brown_conrady_scene_recovers_points_and_raw_contour_pixels[coefficients1]",
+      "test_brown_conrady_scene_recovers_points_and_raw_contour_pixels[coefficients2]",
+      "test_brown_conrady_scene_recovers_points_and_raw_contour_pixels[coefficients3]",
+      "test_zero_brown_conrady_matches_legacy_none",
+      "test_distortion_validation_and_aliases",
+      "test_noninvertible_distortion_is_invalid_input",
+      "test_synthetic_plane_projection_matches_independent_truth",
+      "test_out_of_bounds_pixel_is_invalid_input",
+      "test_manifest_rejects_nonzero_distortion_and_repeated_closed_endpoint",
+      "test_cylinder_mesh_projection_returns_face_on_surface",
+      "test_cylinder_side_hit_tracks_triangulated_surface",
+      "test_vtk_hits_match_independent_cylinder_triangle_reference",
+      "test_cylinder_fixture_and_mesh_refinement_convergence",
+      "test_adaptive_cylinder_contour_reports_deviation_and_passes_dense_check",
+      "test_independent_outer_and_inner_rings_close_on_unwelded_stl",
+      "test_contour_keeps_a_gap_at_an_occlusion_depth_jump",
+      "test_nearest_front_surface_wins_over_back_surface",
+      "test_freeform_single_triangle_matches_authored_3d_target",
+      "test_stale_revision_and_degenerate_mesh_rejected",
+      "test_contour_budget_returns_partial_never_false_closed",
+      "test_contour_crossing_mesh_hole_preserves_valid_ranges_and_gap",
+      "test_tracks_small_identity_accepts_generation_outside_use_case",
+      "test_rejects_revision_and_frame_mismatch",
+      "test_cancel_payload_uses_correlated_task_and_late_result_is_stale",
+      "test_defect_layer_child_uses_real_mouse_activation",
+      "test_projection_and_stale_overlay[scene.json-plane.stl-2-valid_closed]",
+      "test_projection_and_stale_overlay[cylinder_scene.json-cylinder.stl-3-valid]",
+      "test_projection_state_is_isolated_by_workpiece_frame",
+      "test_brown_conrady_dialog_projects_original_pixels"
+    ]
+  },
+  "scope_notes": [
+    "Camera input retained the raw nonzero Brown-Conrady coefficients and native distorted pixels in all 31 fixture scenes.",
+    "All 31 scenes passed dialog load, camera and pixel preservation, projection request, and XYZ table checks.",
+    "Three representative scenes also passed workbench STL import, command dispatch, background computation, and XYZ table output.",
+    "GUI checks used Qt offscreen. Interactive Windows visual appearance was not inspected.",
+    "Measured reference XYZ are held-out pixels from the same scan used to construct each mesh. Error statistics quantify agreement with that scan.",
+    "The field control changed distortion coefficients to zero only in a deep-copied in-memory scene."
+  ]
+}
